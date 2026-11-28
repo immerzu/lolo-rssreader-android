@@ -1,0 +1,1 @@
+Version 1.87.49: Die Feed-Übersicht erscheint beim Start früher, das Scrollen der Artikelliste ruckelt deutlich seltener (gemessen: 4,8 auf 1,1 Prozent), und die App meldet dem System jetzt, wann die Startseite vollständig geladen ist.
