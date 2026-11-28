@@ -52,6 +52,7 @@ import de.lolo.rssreader.data.network.isDefinitelyOffline
 import de.lolo.rssreader.ui.screens.SearchScreen
 import de.lolo.rssreader.ui.screens.SettingsRouteScreen
 import de.lolo.rssreader.ui.theme.RssReaderTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -135,9 +136,18 @@ fun RssReaderApp(
             isFirstSettingsLoad = false
             DebugLogger.i(
                 "RssReaderApp",
-                "Settings erstmals geladen, starte ggf. Vordergrund-Aktualisierung"
+                "Settings erstmals geladen, Vordergrund-Aktualisierung wird kurz aufgeschoben"
             )
-            launchForegroundRefreshIfNeeded(SystemClock.elapsedRealtime())
+            // Beim Kaltstart zuerst die gespeicherte Feed-Uebersicht zeichnen, dann
+            // aktualisieren: sonst konkurrieren zehn Netzabrufe samt Datenbankschreibvorgaengen
+            // mit der ersten Abfrage (RSS-PERF-001). In der Wartezeit blockiert der Marker
+            // weitere Trigger, damit die Aktualisierung genau einmal startet.
+            foregroundRefreshInProgress = true
+            scope.launch {
+                delay(FIRST_FOREGROUND_REFRESH_DELAY_MS)
+                foregroundRefreshInProgress = false
+                launchForegroundRefreshIfNeeded(SystemClock.elapsedRealtime())
+            }
         }
     }
 
@@ -370,6 +380,9 @@ internal fun shouldResetReaderAfterInactivity(
 internal const val READER_INACTIVITY_RESET_TIMEOUT_MS = 15L * 60L * 1000L
 internal const val FOREGROUND_REFRESH_AFTER_INACTIVITY_TIMEOUT_MS = 5L * 60L * 60L * 1000L
 internal const val FOREGROUND_REFRESH_ON_START_TIMEOUT_MS = 5L * 60L * 1000L
+// Kurze Schonfrist nach dem ersten Start: erst die gespeicherte Uebersicht zeichnen, dann
+// aktualisieren (RSS-PERF-001). Der Wert muss deutlich unter der 5-Minuten-Grenze liegen.
+internal const val FIRST_FOREGROUND_REFRESH_DELAY_MS = 400L
 
 internal fun isForegroundRefreshEnabled(settings: AppPreferences): Boolean {
     return settings.refreshOnStart || settings.refreshIntervalMinutes > 0

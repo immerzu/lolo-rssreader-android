@@ -590,7 +590,12 @@ fun ArticleListScreen(
                                     }
                                 }
                                 Text(
-                                    text = formatRelativeTime(item.publishedAt),
+                                    // Relative Zeit nur einmal je Zeitstempel formatieren; beim
+                                    // Scrollen wurde sie sonst bei jedem Binden neu berechnet
+                                    // (RSS-PERF-001).
+                                    text = remember(item.publishedAt) {
+                                        formatRelativeTime(item.publishedAt)
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
                                     color = timeColor,
                                     maxLines = 1

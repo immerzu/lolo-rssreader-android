@@ -192,9 +192,14 @@ fun FeedListScreen(
                         alpha = if (feed.isUnreadFeed) 1f else 0.58f
                     )
                 } else {
+                    // Favicon-Adresse nur einmal je Feed aufloesen: URI-Parsing pro
+                    // Recomposition kostet beim Scrollen unnoetig Zeit (RSS-PERF-001).
+                    val iconUrl = remember(feed.iconUrl, feed.siteUrl, feed.url) {
+                        resolveFeedIconUrl(feed)
+                    }
                     FeedIcon(
                         title = feed.displayTitle,
-                        iconUrl = resolveFeedIconUrl(feed),
+                        iconUrl = iconUrl,
                         alpha = if (feed.isUnreadFeed) 1f else 0.58f,
                         modifier = Modifier.padding(top = 1.dp)
                     )
@@ -227,6 +232,25 @@ fun FeedListScreen(
                     val unreadSuffix = stringResource(R.string.feed_list_unread_suffix)
                     val wifiLabel = stringResource(R.string.feed_list_wifi_label)
                     val syncLabel = stringResource(R.string.feed_list_sync_label)
+                    // Der Text wird nur neu gebaut, wenn sich wirklich etwas aendert
+                    // (RSS-PERF-001); vorher lief das buildString bei jeder Recomposition.
+                    val metaText = remember(
+                        feed,
+                        isRefreshing,
+                        updatedLabel,
+                        unreadSuffix,
+                        wifiLabel,
+                        syncLabel
+                    ) {
+                        formatFeedMetaText(
+                            feed = feed,
+                            isRefreshing = isRefreshing,
+                            updatedLabel = updatedLabel,
+                            unreadSuffix = unreadSuffix,
+                            wifiLabel = wifiLabel,
+                            syncLabel = syncLabel
+                        )
+                    }
                     Text(
                         text = feed.displayTitle,
                         style = MaterialTheme.typography.titleMedium,
@@ -236,27 +260,7 @@ fun FeedListScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = buildString {
-                            // Der virtuelle Favoriten-Feed hat keinen Abrufzeitpunkt.
-                            if (feed.id != FAVORITES_FEED_ID) {
-                                append(updatedLabel)
-                                append(formatFeedUpdatedAt(feed.lastFetchedAt))
-                                append(", ")
-                            }
-                            append(feed.unreadArticles)
-                            append("/")
-                            append(feed.totalArticles)
-                            append(' ')
-                            append(unreadSuffix)
-                            if (feed.wifiOnly) {
-                                append(' ')
-                                append(wifiLabel)
-                            }
-                            if (isRefreshing) {
-                                append(' ')
-                                append(syncLabel)
-                            }
-                        },
+                        text = metaText,
                         style = MaterialTheme.typography.bodyMedium,
                         color = feedMetaColor,
                         maxLines = 1,
@@ -368,6 +372,41 @@ private fun resolveFeedIconUrl(feed: FeedSummary): String? {
     return when {
         !feed.iconUrl.isNullOrBlank() -> feed.iconUrl
         else -> buildFaviconUrl(feed.siteUrl ?: feed.url)
+    }
+}
+
+/**
+ * Baut den Untertitel einer Feed-Zeile ("Aktualisiert:…, 3/10 ungelesen …").
+ *
+ * Reine Funktion, damit die Zeile den Text einmal je Datenstand bauen kann statt bei jeder
+ * Recomposition (RSS-PERF-001). Das Format bleibt unveraendert.
+ */
+internal fun formatFeedMetaText(
+    feed: FeedSummary,
+    isRefreshing: Boolean,
+    updatedLabel: String,
+    unreadSuffix: String,
+    wifiLabel: String,
+    syncLabel: String
+): String = buildString {
+    // Der virtuelle Favoriten-Feed hat keinen Abrufzeitpunkt.
+    if (feed.id != FAVORITES_FEED_ID) {
+        append(updatedLabel)
+        append(formatFeedUpdatedAt(feed.lastFetchedAt))
+        append(", ")
+    }
+    append(feed.unreadArticles)
+    append("/")
+    append(feed.totalArticles)
+    append(' ')
+    append(unreadSuffix)
+    if (feed.wifiOnly) {
+        append(' ')
+        append(wifiLabel)
+    }
+    if (isRefreshing) {
+        append(' ')
+        append(syncLabel)
     }
 }
 

@@ -12,6 +12,7 @@ import java.util.Locale
 object DebugLogger {
     private const val APP_TAG = "RSSReaderDebug"
     private const val MAX_LOG_SIZE_BYTES = 256 * 1024L
+    private const val FLUSH_TIMEOUT_MS = 2_000L
 
     @Volatile
     private var logFile: File? = null
@@ -24,6 +25,15 @@ object DebugLogger {
 
     private val timestampFormatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.GERMANY)
 
+    // Dateizugriffe liefen frueher synchron im aufrufenden Thread - also auch im Main-Thread
+    // (RSS-PERF-001). Jetzt schreibt genau ein Hintergrund-Thread in Reihenfolge; Logcat
+    // erhaelt die Zeile weiterhin sofort.
+    private val writer = DebugLogWriter(
+        fileProvider = { logFile },
+        maxBytes = MAX_LOG_SIZE_BYTES,
+        flushTimeoutMs = FLUSH_TIMEOUT_MS
+    )
+
     fun init(context: Context) {
         debugEnabled = context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         if (!debugEnabled) {
@@ -34,7 +44,6 @@ object DebugLogger {
         }
         val debugDir = File(context.filesDir, "debug").apply { mkdirs() }
         logFile = File(debugDir, "rss-reader-debug.log")
-        rotateIfNeeded()
         installUncaughtExceptionHandler()
         isInitialized = true
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
@@ -67,12 +76,38 @@ object DebugLogger {
         }
     }
 
+    /**
+     * Wartet, bis alle bisher eingereihten Zeilen geschrieben sind. Wird beim Absturz und in
+     * Tests benutzt; im normalen Betrieb nicht noetig.
+     */
+    fun flush() {
+        if (!debugEnabled || !isInitialized) {
+            return
+        }
+        writer.flush()
+    }
+
     private fun write(level: String, tag: String, message: String, throwable: Throwable?) {
         if (!debugEnabled) {
             return
         }
 
-        val formatted = buildString {
+        val formatted = formatLine(level, tag, message, throwable)
+
+        runCatching {
+            when (level) {
+                "D" -> Log.d(APP_TAG, formatted)
+                "I" -> Log.i(APP_TAG, formatted)
+                "W" -> Log.w(APP_TAG, formatted, throwable)
+                else -> Log.e(APP_TAG, formatted, throwable)
+            }
+        }
+
+        enqueueAppend(formatted + "\n")
+    }
+
+    private fun formatLine(level: String, tag: String, message: String, throwable: Throwable?): String =
+        buildString {
             append(timestampFormatter.format(Date()))
             append(" [")
             append(level)
@@ -88,37 +123,18 @@ object DebugLogger {
             }
         }
 
-        runCatching {
-            when (level) {
-                "D" -> Log.d(APP_TAG, formatted)
-                "I" -> Log.i(APP_TAG, formatted)
-                "W" -> Log.w(APP_TAG, formatted, throwable)
-                else -> Log.e(APP_TAG, formatted, throwable)
-            }
+    private fun session(message: String) {
+        val block = buildString {
+            appendLine()
+            appendLine("=".repeat(88))
+            appendLine(message)
+            appendLine("=".repeat(88))
         }
-
-        synchronized(this) {
-            runCatching {
-                rotateIfNeeded()
-                logFile?.appendText(formatted + "\n")
-            }
-        }
+        enqueueAppend(block)
     }
 
-    private fun session(message: String) {
-        synchronized(this) {
-            runCatching {
-                rotateIfNeeded()
-                logFile?.appendText(
-                    buildString {
-                        appendLine()
-                        appendLine("=".repeat(88))
-                        appendLine(message)
-                        appendLine("=".repeat(88))
-                    }
-                )
-            }
-        }
+    private fun enqueueAppend(text: String) {
+        writer.append(text)
     }
 
     private fun installUncaughtExceptionHandler() {
@@ -133,18 +149,10 @@ object DebugLogger {
                 message = "Unbehandelte Exception im Thread ${thread.name}",
                 throwable = throwable
             )
+            // Vor dem Prozessende sicherstellen, dass der Absturz im Log steht.
+            flush()
             previousHandler?.uncaughtException(thread, throwable)
         }
         uncaughtHandlerInstalled = true
     }
-
-    private fun rotateIfNeeded() {
-        val file = logFile ?: return
-        if (file.exists() && file.length() > MAX_LOG_SIZE_BYTES) {
-            file.writeText("")
-        } else if (!file.exists()) {
-            file.createNewFile()
-        }
-    }
 }
-

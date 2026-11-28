@@ -136,8 +136,13 @@ fun HomeScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val activity = findHostActivity(context)
-    val feeds by repository.observeFeedSummaries().collectAsState(initial = null)
-    val favoriteSummary by repository.observeFavoriteSummary().collectAsState(initial = null)
+    val feedsFlow = remember(repository) { repository.observeFeedSummaries() }
+    val favoriteFlow = remember(repository) { repository.observeFavoriteSummary() }
+    // Die Flow-Objekte muessen stabil bleiben: ein neuer Flow je Recomposition beendet und
+    // startet das Room-Abonnement (erneute Abfrage) - messbar beim Start und Scrollen
+    // (RSS-PERF-001).
+    val feeds by feedsFlow.collectAsState(initial = null)
+    val favoriteSummary by favoriteFlow.collectAsState(initial = null)
     var lastVisibleFeeds by remember { mutableStateOf(HomeScreenFeedCache.lastFeeds) }
     LaunchedEffect(feeds) {
         feeds?.let { currentFeeds ->

@@ -23,9 +23,14 @@ fun formatFeedUpdatedAt(timestamp: Long?): String {
         return "nie"
     }
 
-    val formatter = SimpleDateFormat("dd.MM.yy HH:mm", Locale.getDefault())
+    // Formatter wiederverwenden: die Erzeugung pro Zeile und Recomposition war beim
+    // Scrollen messbar (RSS-PERF-001). ThreadLocal haelt die Instanz threadsicher.
+    val formatter = feedUpdatedAtFormatter.get()
+        ?: SimpleDateFormat("dd.MM.yy HH:mm", Locale.getDefault()).also(feedUpdatedAtFormatter::set)
     return formatter.format(Date(timestamp))
 }
+
+private val feedUpdatedAtFormatter = ThreadLocal<SimpleDateFormat>()
 
 
 
