@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,8 +53,11 @@ import de.lolo.rssreader.data.network.isDefinitelyOffline
 import de.lolo.rssreader.ui.screens.SearchScreen
 import de.lolo.rssreader.ui.screens.SettingsRouteScreen
 import de.lolo.rssreader.ui.theme.RssReaderTheme
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
 @Composable
@@ -75,6 +79,7 @@ fun RssReaderApp(
     var lastBackgroundedAtElapsedMs by remember { mutableLongStateOf(0L) }
     var foregroundRefreshInProgress by remember { mutableStateOf(false) }
     var isFirstSettingsLoad by remember { mutableStateOf(true) }
+    var feedListReady by remember { mutableStateOf(false) }
     var showUnreadOnlySaveFailedForFeed by remember { mutableStateOf<Long?>(null) }
 
     fun launchForegroundRefreshIfNeeded(nowElapsedMs: Long) {
@@ -127,7 +132,11 @@ fun RssReaderApp(
 
     LaunchedEffect(settings?.refreshIntervalMinutes, settings?.refreshOnlyOnWifi) {
         settings?.let { loadedSettings ->
-            refreshScheduler.sync(loadedSettings)
+            // RSS-PERF-002: Planen der Hintergrundarbeit inklusive WorkManager-Initialisierung
+            // gehoert nicht in den Main-Thread des Kaltstarts.
+            withContext(Dispatchers.IO) {
+                refreshScheduler.sync(loadedSettings)
+            }
         }
     }
 
@@ -136,15 +145,18 @@ fun RssReaderApp(
             isFirstSettingsLoad = false
             DebugLogger.i(
                 "RssReaderApp",
-                "Settings erstmals geladen, Vordergrund-Aktualisierung wird kurz aufgeschoben"
+                "Settings erstmals geladen, warte auf die vollstaendige Feed-Uebersicht"
             )
-            // Beim Kaltstart zuerst die gespeicherte Feed-Uebersicht zeichnen, dann
-            // aktualisieren: sonst konkurrieren zehn Netzabrufe samt Datenbankschreibvorgaengen
-            // mit der ersten Abfrage (RSS-PERF-001). In der Wartezeit blockiert der Marker
-            // weitere Trigger, damit die Aktualisierung genau einmal startet.
+            // Erst die gespeicherte Uebersicht zeichnen, dann aktualisieren: sonst konkurrieren
+            // zehn Netzabrufe samt Datenbankschreibvorgaengen mit der ersten Abfrage
+            // (RSS-PERF-001). Seit RSS-PERF-002 wartet der Start auf das Signal aus dem
+            // HomeScreen statt auf eine feste Zeit; der Marker blockiert solange weitere
+            // Trigger, damit die Aktualisierung genau einmal startet.
             foregroundRefreshInProgress = true
             scope.launch {
-                delay(FIRST_FOREGROUND_REFRESH_DELAY_MS)
+                withTimeoutOrNull(FIRST_REFRESH_MAX_WAIT_MS) {
+                    snapshotFlow { feedListReady }.first { it }
+                }
                 foregroundRefreshInProgress = false
                 launchForegroundRefreshIfNeeded(SystemClock.elapsedRealtime())
             }
@@ -225,7 +237,8 @@ fun RssReaderApp(
                         },
                         onOpenSettings = {
                             navController.navigate(Screen.Settings.route)
-                        }
+                        },
+                        onFeedListReady = { feedListReady = true }
                     )
                 }
                 composable(Screen.Search.route) {
@@ -380,9 +393,10 @@ internal fun shouldResetReaderAfterInactivity(
 internal const val READER_INACTIVITY_RESET_TIMEOUT_MS = 15L * 60L * 1000L
 internal const val FOREGROUND_REFRESH_AFTER_INACTIVITY_TIMEOUT_MS = 5L * 60L * 60L * 1000L
 internal const val FOREGROUND_REFRESH_ON_START_TIMEOUT_MS = 5L * 60L * 1000L
-// Kurze Schonfrist nach dem ersten Start: erst die gespeicherte Uebersicht zeichnen, dann
-// aktualisieren (RSS-PERF-001). Der Wert muss deutlich unter der 5-Minuten-Grenze liegen.
-internal const val FIRST_FOREGROUND_REFRESH_DELAY_MS = 400L
+// Hoechste Wartezeit nach dem ersten Start, bis die gespeicherte Uebersicht steht (RSS-PERF-002).
+// Danach wird auch ohne Signal aktualisiert, damit die Einstellung "beim Start aktualisieren"
+// nicht ausfaellt.
+internal const val FIRST_REFRESH_MAX_WAIT_MS = 2_000L
 
 internal fun isForegroundRefreshEnabled(settings: AppPreferences): Boolean {
     return settings.refreshOnStart || settings.refreshIntervalMinutes > 0

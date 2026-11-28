@@ -75,4 +75,24 @@ class DebugLogWriterTest {
         writer.append("zeile\n")
         writer.flush()
     }
+
+    @Test
+    fun appendLazyErzeugtTextImHintergrundUndHaeltDieReihenfolge() {
+        val file = File(temporaryFolder.root, "lazy.log")
+        val writer = DebugLogWriter(fileProvider = { file })
+        val callerThread = Thread.currentThread().name
+        var providerThread = ""
+
+        writer.append("erste\n")
+        writer.appendLazy {
+            providerThread = Thread.currentThread().name
+            "zweite\n"
+        }
+        writer.flush()
+
+        val content = file.readText()
+        assertTrue("Reihenfolge vertauscht: $content", content.indexOf("erste") < content.indexOf("zweite"))
+        assertTrue("Text wurde im Aufrufer-Thread erzeugt", providerThread != callerThread)
+        assertEquals("rss-debug-log", providerThread)
+    }
 }

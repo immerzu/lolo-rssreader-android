@@ -13,15 +13,23 @@ import java.util.concurrent.TimeUnit
 
 class RefreshScheduler(
     context: Context,
-    private val workManager: WorkManager = WorkManager.getInstance(context)
+    private val workManager: WorkManager? = null
 ) {
+    private val appContext = context.applicationContext
+
+    // RSS-PERF-002: WorkManager erst beim tatsaechlichen Planen holen. Vorher stand
+    // WorkManager.getInstance im Konstruktor und initialisierte die WorkManager-Datenbank
+    // im Main-Thread des Kaltstarts.
+    private val workManagerInstance: WorkManager
+        get() = workManager ?: WorkManager.getInstance(appContext)
+
     fun sync(settings: AppPreferences) {
         if (settings.refreshIntervalMinutes <= 0) {
             DebugLogger.i(
                 "RefreshScheduler",
                 "Hintergrundaktualisierung deaktiviert: intervalMinutes=${settings.refreshIntervalMinutes}, wifiOnly=${settings.refreshOnlyOnWifi}"
             )
-            workManager.cancelUniqueWork(BACKGROUND_REFRESH_WORK_NAME)
+            workManagerInstance.cancelUniqueWork(BACKGROUND_REFRESH_WORK_NAME)
             return
         }
 
@@ -29,7 +37,7 @@ class RefreshScheduler(
             "RefreshScheduler",
             "Hintergrundaktualisierung geplant: intervalMinutes=${settings.refreshIntervalMinutes}, wifiOnly=${settings.refreshOnlyOnWifi}"
         )
-        workManager.enqueueUniquePeriodicWork(
+        workManagerInstance.enqueueUniquePeriodicWork(
             BACKGROUND_REFRESH_WORK_NAME,
             ExistingPeriodicWorkPolicy.UPDATE,
             buildBackgroundRefreshRequest(

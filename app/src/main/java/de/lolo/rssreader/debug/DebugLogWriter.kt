@@ -35,6 +35,23 @@ internal class DebugLogWriter(
         }
     }
 
+    /**
+     * Wie [append], aber der Text wird erst im Hintergrund-Thread erzeugt. Damit bleiben
+     * teure Vorbereitungen (z. B. PackageManager-Abfragen) aus dem Startpfad (RSS-PERF-002).
+     */
+    fun appendLazy(textProvider: () -> String) {
+        runCatching {
+            executor.execute {
+                synchronized(lock) {
+                    runCatching {
+                        rotateIfNeeded()
+                        fileProvider()?.appendText(textProvider())
+                    }
+                }
+            }
+        }
+    }
+
     fun flush() {
         val latch = CountDownLatch(1)
         runCatching {

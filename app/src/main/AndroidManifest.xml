@@ -26,6 +26,20 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- RSS-PERF-002: WorkManager erst bei Bedarf initialisieren (Application implementiert
+             Configuration.Provider). Die Standard-Initialisierung oeffnet beim Prozessstart eine
+             eigene Datenbank und liegt damit im kritischen Startpfad. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
     </application>
 </manifest>
 

@@ -1,7 +1,9 @@
 package de.lolo.rssreader
 
 import android.app.Application
+import android.util.Log
 import androidx.room.Room
+import androidx.work.Configuration
 import de.lolo.rssreader.data.db.AppDatabase
 import de.lolo.rssreader.debug.DebugLogger
 import de.lolo.rssreader.data.network.FeedFetcher
@@ -10,7 +12,7 @@ import de.lolo.rssreader.data.repository.FeedRepository
 import de.lolo.rssreader.data.settings.SettingsRepository
 import de.lolo.rssreader.sync.RefreshScheduler
 
-class RssReaderApplication : Application() {
+class RssReaderApplication : Application(), Configuration.Provider {
     override fun onCreate() {
         super.onCreate()
         DebugLogger.init(this)
@@ -56,6 +58,16 @@ class RssReaderApplication : Application() {
     val refreshScheduler: RefreshScheduler by lazy {
         RefreshScheduler(applicationContext)
     }
+
+    /**
+     * WorkManager wird erst beim ersten Zugriff initialisiert (RSS-PERF-002): Die
+     * Standard-Initialisierung ueber androidx.startup oeffnet beim Prozessstart eine eigene
+     * Datenbank und verlaengert den Kaltstart messbar.
+     */
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setMinimumLoggingLevel(Log.INFO)
+            .build()
 }
 
 

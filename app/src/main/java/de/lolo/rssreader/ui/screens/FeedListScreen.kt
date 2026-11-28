@@ -49,8 +49,9 @@ import de.lolo.rssreader.data.db.FeedSummary
 import de.lolo.rssreader.data.repository.FAVORITES_FEED_ID
 import de.lolo.rssreader.debug.DebugLogger
 import de.lolo.rssreader.ui.formatFeedUpdatedAt
-import coil.compose.SubcomposeAsyncImage
-import coil.compose.SubcomposeAsyncImageContent
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import androidx.compose.foundation.Image
 import kotlinx.coroutines.delay
 import java.net.URI
 
@@ -331,22 +332,26 @@ private fun FeedIcon(
         if (iconUrl.isNullOrBlank()) {
             FeedIconFallback(title = title)
         } else {
-            SubcomposeAsyncImage(
-                model = iconUrl,
-                contentDescription = "$title Icon",
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(shape),
-                loading = {
+            // RSS-PERF-002: kein SubcomposeAsyncImage mehr. Das Bild wird als Painter geladen
+            // (gleiche Coil-Caches) und der Buchstabe nur waehrend Laden/Fehler gezeigt -
+            // optisch identisch, aber ohne Subcomposition je Zeile und Frame.
+            val painter = rememberAsyncImagePainter(model = iconUrl)
+            Box(modifier = Modifier.fillMaxSize()) {
+                val painterState = painter.state
+                if (
+                    painterState is AsyncImagePainter.State.Loading ||
+                    painterState is AsyncImagePainter.State.Error
+                ) {
                     FeedIconFallback(title = title)
-                },
-                error = {
-                    FeedIconFallback(title = title)
-                },
-                success = {
-                    SubcomposeAsyncImageContent(modifier = Modifier.fillMaxSize())
                 }
-            )
+                Image(
+                    painter = painter,
+                    contentDescription = "$title Icon",
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(shape)
+                )
+            }
         }
     }
 }

@@ -42,10 +42,17 @@ object DebugLogger {
         if (isInitialized) {
             return
         }
-        val debugDir = File(context.filesDir, "debug").apply { mkdirs() }
-        logFile = File(debugDir, "rss-reader-debug.log")
+        val appContext = context.applicationContext
+        // Nur den Pfad merken; Verzeichnis, Rotationspruefung und Versionsabfrage laufen
+        // im Hintergrund-Thread (RSS-PERF-002).
+        logFile = File(File(appContext.filesDir, "debug"), "rss-reader-debug.log")
         installUncaughtExceptionHandler()
         isInitialized = true
+        writer.appendLazy { buildSessionHeader(appContext) }
+        d("App", "Debug-Logging initialisiert: ${logFile?.absolutePath.orEmpty()}")
+    }
+
+    private fun buildSessionHeader(context: Context): String {
         val packageInfo = context.packageManager.getPackageInfo(context.packageName, 0)
         val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             packageInfo.longVersionCode
@@ -53,11 +60,16 @@ object DebugLogger {
             @Suppress("DEPRECATION")
             packageInfo.versionCode.toLong()
         }
-        session(
-            "Debug-Logging initialisiert: ${logFile?.absolutePath.orEmpty()} | " +
-                "version=${packageInfo.versionName.orEmpty()} ($versionCode)"
-        )
-        d("App", "Debug-Logging initialisiert: ${logFile?.absolutePath.orEmpty()}")
+        val path = logFile?.absolutePath.orEmpty()
+        return buildString {
+            appendLine()
+            appendLine("=".repeat(88))
+            appendLine(
+                "Debug-Logging initialisiert: $path | " +
+                    "version=${packageInfo.versionName.orEmpty()} ($versionCode)"
+            )
+            appendLine("=".repeat(88))
+        }
     }
 
     fun d(tag: String, message: String) = write("D", tag, message, null)
@@ -122,16 +134,6 @@ object DebugLogger {
                 append(throwable.message.orEmpty())
             }
         }
-
-    private fun session(message: String) {
-        val block = buildString {
-            appendLine()
-            appendLine("=".repeat(88))
-            appendLine(message)
-            appendLine("=".repeat(88))
-        }
-        enqueueAppend(block)
-    }
 
     private fun enqueueAppend(text: String) {
         writer.append(text)

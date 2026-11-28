@@ -130,7 +130,8 @@ fun HomeScreen(
     onAddFeed: () -> Unit,
     onEditFeed: (Long) -> Unit,
     onOpenSearch: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onFeedListReady: () -> Unit = {}
 ) {
     val logTag = "HomeScreen"
     val context = LocalContext.current
@@ -143,6 +144,13 @@ fun HomeScreen(
     // (RSS-PERF-001).
     val feeds by feedsFlow.collectAsState(initial = null)
     val favoriteSummary by favoriteFlow.collectAsState(initial = null)
+    // Meldet dem Aufrufer einmalig, dass die gespeicherte Uebersicht vollstaendig vorliegt
+    // (RSS-PERF-002): erst danach darf die Netzaktualisierung starten.
+    LaunchedEffect(feeds) {
+        if (feeds != null) {
+            onFeedListReady()
+        }
+    }
     var lastVisibleFeeds by remember { mutableStateOf(HomeScreenFeedCache.lastFeeds) }
     LaunchedEffect(feeds) {
         feeds?.let { currentFeeds ->
