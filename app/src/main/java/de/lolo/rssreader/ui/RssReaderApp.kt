@@ -52,6 +52,7 @@ import de.lolo.rssreader.ui.screens.HomeScreen
 import de.lolo.rssreader.data.network.isDefinitelyOffline
 import de.lolo.rssreader.ui.screens.SearchScreen
 import de.lolo.rssreader.ui.screens.SettingsRouteScreen
+import de.lolo.rssreader.ui.screens.findHostActivity
 import de.lolo.rssreader.ui.theme.RssReaderTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -71,6 +72,7 @@ fun RssReaderApp(
     val readFailures by repository.readFailures.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
     val appContext = LocalContext.current.applicationContext
+    val activityContext = LocalContext.current
     val scope = rememberCoroutineScope()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = currentBackStackEntry?.destination?.route
@@ -165,6 +167,18 @@ fun RssReaderApp(
 
     LaunchedEffect(currentRoute) {
         DebugLogger.i("RssReaderApp", "Route aktiv: ${currentRoute ?: "(none)"}")
+    }
+
+    // TTFD (RSS-PERF-003): Erst wenn die gespeicherte Uebersicht steht und die Einstellungen
+    // geladen sind, ist die Startseite vollstaendig und bedienbar. Android zaehlt sie dann als
+    // "fully drawn" - das ist die Messgroesse fuer die Startzeit.
+    var fullyDrawnReported by remember { mutableStateOf(false) }
+    LaunchedEffect(feedListReady, settings) {
+        if (!fullyDrawnReported && feedListReady && settings != null) {
+            fullyDrawnReported = true
+            findHostActivity(activityContext)?.reportFullyDrawn()
+            DebugLogger.i("RssReaderApp", "reportFullyDrawn: Feed-Uebersicht vollstaendig")
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
