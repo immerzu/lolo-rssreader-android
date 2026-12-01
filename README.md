@@ -1,89 +1,108 @@
-English | [Deutsch](README_DE.md)
+English | [Deutsch](README_DE.md) | [Русский](README_RU.md)
 
-# RSS Reader
+# RSS Reader for Android
 
-A simple Android project in Kotlin + Jetpack Compose.
+A compact, offline-first RSS and Atom reader for Android. Feeds, articles and favourites are stored
+locally; the app works without an account and without a server.
 
-## License
-This project is licensed under the Apache License 2.0.
-See [LICENSE](LICENSE) for details.
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+![Platform: Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-green.svg)
+![Language: Kotlin](https://img.shields.io/badge/Kotlin-1.9-purple.svg)
+
+## Screenshots
+
+<p>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/01-feeds.jpg" width="200" alt="Feed overview">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/02-articles.jpg" width="200" alt="Article list">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/03-reader.jpg" width="200" alt="Reader">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/04-settings.jpg" width="200" alt="Settings">
+</p>
+
+## What the app does
+
+RSS Reader collects RSS and Atom feeds in one list, shows new articles in a compact list and stores
+them locally. Articles can be read in the built-in reader, fetched as full text from the original
+page, opened in the browser or shared. Background updates are optional and can notify about new
+articles.
 
 ## Features
-- Feed overview
-- Add feed
-- Load RSS/Atom
-- Parser
-- Room database
-- Article list
-- Reader view with text and images below
-- Simple settings
 
-## Getting Started
-Open with Android Studio and use this repository root as the project — the Gradle project *is* the repository
-(in the maintainer's local working copy the same folder is named `rss_reader_full_project`).
-Alternatively, `start-android-studio.ps1` launches Android Studio already configured with the local JDK/SDK paths.
+**Feeds**
+- Subscribe to RSS and Atom feeds, custom title per feed
+- Feed overview with unread/total counters, sorting by newest or oldest first, and a reorder mode
+- Import and export OPML files; duplicate feeds are recognised by their URL
+- Per-feed actions: refresh, mark all read/unread, delete read or non-favourite articles, delete feed
 
-## Build
-Via Android Studio through `Build > Build APK(s)` or locally via `gradlew.bat assembleDebug`.
-Before a release candidate, additionally run `gradlew.bat exportReleaseApk` (builds, signs and copies the APK
-into `../Ausgabe_APK/`) and use the checklist in [RELEASE_CHECKLIST_RSS_READER_DE.md](RELEASE_CHECKLIST_RSS_READER_DE.md).
+**Reading**
+- Article list with paging (loads further articles while scrolling), per-feed unread filter
+- Reader with text and images, adjustable article text size (-2 … +2), swipe to the next article
+- Full-text mode: fetches the article body from the original page and removes a duplicated title
+- Relative timestamps, read state, and restoration of the scroll position when returning
 
-## Tests and CI
-Unit tests: `gradlew.bat testDebugUnitTest` (JUnit 4 + Robolectric). A GitHub Actions workflow
-[.github/workflows/ci.yml](.github/workflows/ci.yml) runs unit tests and Android Lint on every push and pull
-request to `main`; the emulator job for the instrumented UI tests runs **manually only**
-(`workflow_dispatch`, no schedule).
+**Search and organisation**
+- Full-text search across all stored articles
+- Favourites as a separate virtual feed, protected from "delete read articles"
+- Share articles and open original links
 
-## F-Droid Metadata
-Store metadata for F-Droid is located under `fastlane/metadata/android/`.
-A short note on the official submission is in [docs/FDROID_EINREICHUNG_DE.md](docs/FDROID_EINREICHUNG_DE.md).
-A prepared submission text is in [docs/FDROID_SUBMISSION_TEMPLATE_EN.md](docs/FDROID_SUBMISSION_TEMPLATE_EN.md).
+**Settings**
+- Colour scheme: system, light or dark
+- Background refresh interval: manual, 15 minutes, hourly, 3/6/12 hours or daily
+- Refresh on start, restrict refresh to Wi-Fi, notifications for new articles
+- Diagnostics dialog with version, feed/article counts, last refresh, last import and log path
 
-## Release Signing (maintainers only)
+## Installation
 
-Release builds require a local `keystore.properties`.
-This file is NOT part of the repository and must never be committed.
+- **F-Droid:** <https://f-droid.org/packages/de.lolo.rssreader/> — the F-Droid version can lag
+  behind the GitHub releases because the store rebuilds and signs every release itself.
+- **GitHub releases:** <https://github.com/immerzu/lolo-rssreader-android/releases> — signed APKs
+  (same signing key as the F-Droid builds).
+- **From source:** open the repository root in Android Studio and run `gradlew.bat assembleDebug`.
 
-`keystore.properties` contains only non-secret values (`storeFile`, `keyAlias`).
-The signing passwords are NOT stored in plain text anywhere in the project.
-They are read at build time from the OS-bound credential store (Windows Credential Manager)
-via `tools/get-signing-secret.ps1` (targets: `rssreader_store_password`, `rssreader_key_password`).
+Requirements: Android 8.0 (API 26) or newer.
 
-1. Copy `keystore.properties.example` to `keystore.properties`.
-2. Fill in `storeFile` and `keyAlias`.
-3. Make sure the two credential-manager entries `rssreader_store_password` and `rssreader_key_password` exist.
-   If they still exist as plain text from an old setup, migrate them once with `tools/migrate-signing-secrets.ps1`.
-4. Make sure `.gitignore` excludes the file.
+## Privacy and permissions
 
-**Important:**
-- `keystore.properties` must not be versioned (it points at signing configuration).
-- The signing passwords live only in the OS credential store, never in repository files.
-- The release key (`*.jks`, e.g. `signing/rss-reader-release.jks`) must be managed outside the repository and backed up separately.
-- Debug builds are signed with the SAME release key when `keystore.properties` is present,
-  so `adb install -r` updates an installed release APK without uninstalling it.
-  Without `keystore.properties`, debug builds fall back to the default debug keystore.
-- Without `keystore.properties`, `assembleRelease` produces an unsigned APK (controlled, not an error).
-  A signed release APK requires `keystore.properties` to be present locally.
+- All feeds, articles and favourites stay in the app's local database; there is no account, no
+  cloud synchronisation, no analytics and no advertising.
+- Permissions: `INTERNET` and `ACCESS_NETWORK_STATE` for fetching feeds, `POST_NOTIFICATIONS`
+  (Android 13+) for optional new-article notifications.
+- Cleartext HTTP is disabled; feeds must be served via HTTPS.
 
-**R8 / Minify:**
-- `isMinifyEnabled` and `isShrinkResources` are **permanently forbidden** (never enable, never propose).
-- Previous attempts to enable them caused severe problems.
+## Technical overview
 
-## Archive (`_archiv`)
+- Kotlin 1.9, Jetpack Compose (Material 3), Navigation Compose
+- Room database (schema v11) with KSP, FTS index for search
+- WorkManager for optional background refreshes
+- Coil for feed icons, OkHttp for network access
+- Repository pattern (`FeedRepository`, `SettingsRepository`), DataStore for settings
+- Single-module Gradle project, `minSdk 26`, `targetSdk 36`, Java bytecode 17
 
-Documents and leftovers that are no longer part of the active project live in an `_archiv` folder:
+## Development
 
-- `_archiv/` (repository root) and `docs/archiv/`: retired one-off documents and duplicates
-  (further release checklists, drafts, roadmap, git cheat sheet, GitHub Pages guides).
-- `_archiv/` in the workspace root (`F:\001_Coding_Projekte\RSS_Reader_Android\_archiv\`): local leftovers
-  (build logs, prompt files, `verify_tmp/`).
+```bash
+gradlew.bat testDebugUnitTest          # unit tests (JUnit 4 + Robolectric)
+gradlew.bat lintDebug                  # Android Lint
+gradlew.bat assembleDebug              # debug APK
+gradlew.bat exportReleaseApk           # signed release APK (maintainers)
+```
 
-Everything under an `_archiv` folder is **not** part of the active project and is no longer maintained.
-The two repository folders are listed in `.gitignore` and therefore not tracked; the files stay on disk
-as a recovery reserve. Nothing there is deleted, and no new files are added without explicit approval.
+- The Kotlin toolchain is pinned to **JDK 21**; verify with `gradlew.bat -q javaToolchains --no-daemon`.
+- CI (`.github/workflows/ci.yml`) runs unit tests and Android Lint on every push and pull request
+  to `main`; the emulator job for instrumented tests is manual only (`workflow_dispatch`).
+- Release signing: `keystore.properties` is local only and never committed. Passwords are read from
+  the Windows Credential Manager via `tools/get-signing-secret.ps1`. See
+  [RELEASE_CHECKLIST_RSS_READER_DE.md](RELEASE_CHECKLIST_RSS_READER_DE.md).
+- Debug builds are signed with the same key as release builds when `keystore.properties` exists, so
+  `adb install -r` can switch between them without uninstalling.
+- **R8/minification and resource shrinking are permanently disabled** and must not be enabled.
+- Retired documents live in `_archiv/` and `docs/archiv/`; they are not maintained.
 
-## Gradle Configuration Note
-The wrapper is already prepared for this machine and uses the locally stored Gradle 8.11.1 distribution.
-The Kotlin toolchain is pinned to **JDK 21** (`kotlin { jvmToolchain(21) }` in `app/build.gradle.kts`);
-without a discoverable JDK 21 the build fails with "No locally installed toolchains match". The Java
-bytecode level stays at 17 (`jvmTarget`/`compileOptions`). Check with `gradlew.bat -q javaToolchains --no-daemon`.
+## Contributing
+
+Bug reports and feature requests are welcome via
+[GitHub issues](https://github.com/immerzu/lolo-rssreader-android/issues). Please describe the
+Android version, the app version (Settings → Diagnostics) and the steps to reproduce.
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).

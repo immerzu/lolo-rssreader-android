@@ -1,0 +1,1 @@
+Version 1.87.50: Die Projektbeschreibung auf GitHub ist jetzt vollständig und dreisprachig (Deutsch, Englisch, Russisch); am App-Verhalten ändert sich nichts.

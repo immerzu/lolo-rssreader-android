@@ -1,0 +1,1 @@
+Version 1.87.50: the project description on GitHub is now complete and available in three languages (German, English, Russian); app behaviour is unchanged.
