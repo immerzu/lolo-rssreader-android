@@ -323,4 +323,54 @@ class ArticleReaderHtmlSecurityTest {
 
         assertTrue(sanitized.contains("photo.jpg"))
     }
+
+    // AUD2-01: Ein data:-iframe laeuft bei aktivem JavaScript in einem eigenen Dokument.
+    // Solche Embeds sind in Feeds nicht legitim und werden samt Inhalt entfernt.
+    @Test
+    fun sanitizeRemovesIframesWithDataOrScriptSources() {
+        val sanitized = sanitizeReaderBodyHtmlForTest(
+            """
+                <p>Vorher</p>
+                <iframe src="data:text/html,<script>alert(1)</script>"></iframe>
+                <iframe src="javascript:alert(2)"></iframe>
+                <iframe src="file:///etc/passwd"></iframe>
+                <p>Nachher</p>
+            """.trimIndent()
+        )
+
+        assertFalse("data:-iframe muss entfernt sein", sanitized.contains("data:text/html"))
+        assertFalse("javascript:-iframe muss entfernt sein", sanitized.contains("javascript:alert"))
+        assertFalse("file:-iframe muss entfernt sein", sanitized.contains("file:///"))
+        assertTrue(sanitized.contains("<p>Vorher</p>"))
+        assertTrue(sanitized.contains("<p>Nachher</p>"))
+    }
+
+    @Test
+    fun sanitizeKeepsLegitimateHttpsEmbed() {
+        val sanitized = sanitizeReaderBodyHtmlForTest(
+            """<iframe src="https://www.youtube.com/embed/abc123" title="Video"></iframe>"""
+        )
+
+        assertTrue(
+            "Normale HTTPS-Embeds bleiben erhalten",
+            sanitized.contains("youtube.com/embed/abc123")
+        )
+    }
+
+    @Test
+    fun sanitizeRemovesInlineEventHandlersWithAndWithoutQuotes() {
+        val sanitized = sanitizeReaderBodyHtmlForTest(
+            """
+                <img src="https://example.com/a.jpg" onerror="alert(1)">
+                <img src="https://example.com/b.jpg" onload=alert(2)>
+                <p onclick='steal()'>Text</p>
+            """.trimIndent()
+        )
+
+        assertFalse(sanitized.contains("onerror", ignoreCase = true))
+        assertFalse(sanitized.contains("onload", ignoreCase = true))
+        assertFalse(sanitized.contains("onclick", ignoreCase = true))
+        assertTrue(sanitized.contains("a.jpg"))
+        assertTrue(sanitized.contains("<p>Text</p>"))
+    }
 }

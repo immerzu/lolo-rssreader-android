@@ -91,6 +91,7 @@ import de.lolo.rssreader.R
 import de.lolo.rssreader.data.db.ArticleNavigationEntry
 import de.lolo.rssreader.data.db.ArticleEntity
 import de.lolo.rssreader.data.network.ExtractedArticleContent
+import de.lolo.rssreader.data.network.UrlRedaction
 import de.lolo.rssreader.data.repository.FAVORITES_FEED_ID
 import de.lolo.rssreader.data.repository.FeedRepository
 import de.lolo.rssreader.debug.DebugLogger
@@ -673,7 +674,11 @@ fun ArticleReaderScreen(
                                                 view: WebView?,
                                                 request: WebResourceRequest?
                                             ): WebResourceResponse? {
-                                                if (articleHtmlContent?.requiresJavaScript == true) {
+                                                // AUD2-01: Die Sperre gilt unabhaengig davon, ob
+                                                // JavaScript aktiv ist. Frueher kehrte der Aufruf bei
+                                                // requiresJavaScript sofort zurueck und liess damit
+                                                // file:/content:/intent:-Subressourcen durch.
+                                                if (!isActiveReaderWebView(view)) {
                                                     return super.shouldInterceptRequest(view, request)
                                                 }
                                                 if (
@@ -684,7 +689,7 @@ fun ArticleReaderScreen(
                                                 ) {
                                                     DebugLogger.w(
                                                         TAG,
-                                                        "WebView Subresource blockiert: articleId=${currentArticle?.id?.toString().orEmpty()}, uri=${request?.url?.toString().orEmpty()}"
+                                                        "WebView Subresource blockiert: articleId=${currentArticle?.id?.toString().orEmpty()}, uri=${UrlRedaction.redactForLog(request?.url?.toString())}"
                                                     )
                                                     return createBlockedSubresourceResponse()
                                                 }
@@ -695,7 +700,7 @@ fun ArticleReaderScreen(
                                                 super.onPageFinished(view, url)
                                                 DebugLogger.d(
                                                     TAG,
-                                                    "WebView Seite geladen: articleId=${currentArticle?.id?.toString().orEmpty()}, url=${url.orEmpty()}"
+                                                    "WebView Seite geladen: articleId=${currentArticle?.id?.toString().orEmpty()}, url=${UrlRedaction.redactForLog(url)}"
                                                 )
                                             }
 
@@ -1314,6 +1319,7 @@ private fun String.normalizeReaderBodyHtml(
     // sollen die WebView nicht unnötig belasten oder das Layout destabilisieren.
     var normalizedHtml = this
     normalizedHtml = readerScriptTagRegex.replace(normalizedHtml, "")
+    normalizedHtml = readerUnsafeIframeRegex.replace(normalizedHtml, "")
     normalizedHtml = readerSrcdocAttributeRegex.replace(normalizedHtml, "")
     normalizedHtml = readerExecutableUrlAttributeRegex.replace(normalizedHtml, "")
     normalizedHtml = readerBaseTagRegex.replace(normalizedHtml, "")
@@ -1373,10 +1379,14 @@ private fun String.stripVideoSizeAttributes(): String {
     return current
 }
 
-private fun String.requiresReaderJavaScript(): Boolean {
-    return contains(IMAGE_TAP_SCHEME) || contains("platform.twitter.com/widgets.js") ||
+// AUD2-01: JavaScript wird nur noch fuer Funktionen aktiviert, die es wirklich brauchen:
+// den app-eigenen Bild-Tap (rssreader-article://) und Twitter-Embeds. Normale Links
+// (http/https), Fragment-Links (#) und mailto laufen ohne JavaScript ueber
+// shouldOverrideUrlLoading. Vorher genuegte ein einziger href="http im Artikel.
+internal fun String.requiresReaderJavaScript(): Boolean {
+    return contains(IMAGE_TAP_SCHEME) ||
+        contains("platform.twitter.com/widgets.js") ||
         contains("href=\"#", ignoreCase = true) || contains("href='#", ignoreCase = true) ||
-        contains("href=\"http", ignoreCase = true) || contains("href='http", ignoreCase = true) ||
         contains("mailto:", ignoreCase = true)
 }
 
@@ -1584,7 +1594,7 @@ private fun openArticleInBrowser(context: android.content.Context, articleLink: 
     runCatching {
         context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }.onFailure {
-        DebugLogger.w(TAG, "Link konnte nicht geoeffnet werden: $targetUri", it)
+        DebugLogger.w(TAG, "Link konnte nicht geoeffnet werden: ${UrlRedaction.redactForLog(targetUri.toString())}", it)
     }
 }
 
@@ -1776,6 +1786,13 @@ private val readerStyleTagRegex = Regex(
 // gueltigem HTML umgehen (Audit RSS-A01).
 private val readerScriptTagRegex = Regex(
     "<script\\b[^>]*>.*?</script[^>]*>|<script\\b[^>]*/>",
+    setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
+)
+// AUD2-01: Embeds mit data:/javascript:/file:-Quellen werden samt Inhalt entfernt. Ein
+// data:-iframe laeuft bei aktivem JavaScript in einem eigenen Dokument und ist in Feeds
+// nicht legitim; inline data:-Bilder (data:image/...) bleiben erlaubt.
+private val readerUnsafeIframeRegex = Regex(
+    "<iframe\\b[^>]*\\bsrc\\s*=\\s*[\"']?\\s*(?:data|javascript|vbscript|file|content):.*?</iframe\\s*>|<iframe\\b[^>]*\\bsrc\\s*=\\s*[\"']?\\s*(?:data|javascript|vbscript|file|content):[^>]*>",
     setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
 )
 // srcdoc traegt HTML im Attribut; Chromium fuehrt darin Skripte im Eltern-Dokument

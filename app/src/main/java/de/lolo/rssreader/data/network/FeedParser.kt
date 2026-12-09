@@ -115,7 +115,7 @@ private const val LARGE_FEED_ABSOLUTE_MAX_ITEM_CONTENT_CHARS = 1_000_000
         } catch (exception: RssReaderException.InvalidXml) {
             DebugLogger.w(
                 TAG,
-                "feed_parse_namespace_retry url=${runtime.sourceUrl.orEmpty()} bytes=${runtime.payloadByteSize ?: -1} input=$inputPath",
+                "feed_parse_namespace_retry url=${UrlRedaction.redactForLog(runtime.sourceUrl)} bytes=${runtime.payloadByteSize ?: -1} input=$inputPath",
                 exception
             )
             parseInternal(
@@ -156,20 +156,20 @@ private const val LARGE_FEED_ABSOLUTE_MAX_ITEM_CONTENT_CHARS = 1_000_000
             }
             DebugLogger.i(
                 TAG,
-                "feed_parse url=${runtime.sourceUrl.orEmpty()} bytes=${runtime.payloadByteSize ?: -1} input=$inputPath namespaces=$processNamespaces defensive=${runtime.defensiveMode} capped=${runtime.itemCapApplied} truncated=${runtime.truncatedItems > 0} imageScanSkipped=${runtime.imageScanSkipped} items=${parsedFeed.items.size}"
+                "feed_parse url=${UrlRedaction.redactForLog(runtime.sourceUrl)} bytes=${runtime.payloadByteSize ?: -1} input=$inputPath namespaces=$processNamespaces defensive=${runtime.defensiveMode} capped=${runtime.itemCapApplied} truncated=${runtime.truncatedItems > 0} imageScanSkipped=${runtime.imageScanSkipped} items=${parsedFeed.items.size}"
             )
             parsedFeed
         } catch (exception: RssReaderException) {
             DebugLogger.w(
                 TAG,
-                "feed_parse_failed url=${runtime.sourceUrl.orEmpty()} bytes=${runtime.payloadByteSize ?: -1} input=$inputPath namespaces=$processNamespaces ${parser.parserPosition()}",
+                "feed_parse_failed url=${UrlRedaction.redactForLog(runtime.sourceUrl)} bytes=${runtime.payloadByteSize ?: -1} input=$inputPath namespaces=$processNamespaces ${parser.parserPosition()}",
                 exception
             )
             throw exception
         } catch (exception: Exception) {
             DebugLogger.w(
                 TAG,
-                "feed_parse_failed url=${runtime.sourceUrl.orEmpty()} bytes=${runtime.payloadByteSize ?: -1} input=$inputPath namespaces=$processNamespaces ${parser.parserPosition()}",
+                "feed_parse_failed url=${UrlRedaction.redactForLog(runtime.sourceUrl)} bytes=${runtime.payloadByteSize ?: -1} input=$inputPath namespaces=$processNamespaces ${parser.parserPosition()}",
                 exception
             )
             throw RssReaderException.InvalidXml(exception)
@@ -678,7 +678,7 @@ private const val LARGE_FEED_ABSOLUTE_MAX_ITEM_CONTENT_CHARS = 1_000_000
             }
         }.getOrElse { throwable ->
             if (BuildConfig.DEBUG) {
-                Log.w(TAG, "URL konnte nicht aufgeloest werden: base=$baseUrl, value=$candidate", throwable)
+                Log.w(TAG, "URL konnte nicht aufgeloest werden: base=${UrlRedaction.redactForLog(baseUrl)}, value=${UrlRedaction.redactForLog(candidate)}", throwable)
             }
             candidate
         }
@@ -1058,7 +1058,7 @@ private const val LARGE_FEED_ABSOLUTE_MAX_ITEM_CONTENT_CHARS = 1_000_000
                 itemCapApplied = true
                 DebugLogger.w(
                     TAG,
-                    "feed_parse_cap url=${sourceUrl.orEmpty()} bytes=${payloadByteSize ?: -1} limit=${itemCap ?: -1}"
+                    "feed_parse_cap url=${UrlRedaction.redactForLog(sourceUrl)} bytes=${payloadByteSize ?: -1} limit=${itemCap ?: -1}"
                 )
             }
         }
@@ -1071,7 +1071,7 @@ private const val LARGE_FEED_ABSOLUTE_MAX_ITEM_CONTENT_CHARS = 1_000_000
             truncatedItems += 1
             DebugLogger.w(
                 TAG,
-                "feed_parse_item_truncated url=${sourceUrl.orEmpty()} chars=${rawContent.length} limit=$limit title=${previewTitle(title)}"
+                "feed_parse_item_truncated url=${UrlRedaction.redactForLog(sourceUrl)} chars=${rawContent.length} limit=$limit title=${previewTitle(title)}"
             )
             val truncated = rawContent.take(limit)
             val lastSafeBoundary = maxOf(truncated.lastIndexOf('>'), truncated.lastIndexOf(' '))
@@ -1086,7 +1086,7 @@ private const val LARGE_FEED_ABSOLUTE_MAX_ITEM_CONTENT_CHARS = 1_000_000
             truncatedItems += 1
             DebugLogger.i(
                 TAG,
-                "feed_parse_item_bounded_early url=${sourceUrl.orEmpty()} tag=$tagName limit=$limit"
+                "feed_parse_item_bounded_early url=${UrlRedaction.redactForLog(sourceUrl)} tag=$tagName limit=$limit"
             )
         }
 
@@ -1099,7 +1099,7 @@ private const val LARGE_FEED_ABSOLUTE_MAX_ITEM_CONTENT_CHARS = 1_000_000
             }
             DebugLogger.i(
                 TAG,
-                "feed_parse_derived_bounded url=${sourceUrl.orEmpty()} chars=${rawContent.length} limit=$LARGE_FEED_DEFENSIVE_MAX_DERIVED_CONTENT_CHARS title=${previewTitle(title)}"
+                "feed_parse_derived_bounded url=${UrlRedaction.redactForLog(sourceUrl)} chars=${rawContent.length} limit=$LARGE_FEED_DEFENSIVE_MAX_DERIVED_CONTENT_CHARS title=${previewTitle(title)}"
             )
             return rawContent.take(LARGE_FEED_DEFENSIVE_MAX_DERIVED_CONTENT_CHARS)
         }
@@ -1120,7 +1120,7 @@ private const val LARGE_FEED_ABSOLUTE_MAX_ITEM_CONTENT_CHARS = 1_000_000
                 imageScanSkipped = true
                 DebugLogger.i(
                     TAG,
-                    "feed_parse_image_scan_skipped url=${sourceUrl.orEmpty()} chars=$originalHtmlLength existingImages=$existingImageCount"
+                    "feed_parse_image_scan_skipped url=${UrlRedaction.redactForLog(sourceUrl)} chars=$originalHtmlLength existingImages=$existingImageCount"
                 )
                 return emptyList()
             }
@@ -1134,7 +1134,7 @@ private const val LARGE_FEED_ABSOLUTE_MAX_ITEM_CONTENT_CHARS = 1_000_000
             if (defensiveMode && originalHtmlLength > scanHtml.length) {
                 DebugLogger.i(
                     TAG,
-                    "feed_parse_image_scan_bounded url=${sourceUrl.orEmpty()} chars=$originalHtmlLength scanChars=${scanHtml.length}"
+                    "feed_parse_image_scan_bounded url=${UrlRedaction.redactForLog(sourceUrl)} chars=$originalHtmlLength scanChars=${scanHtml.length}"
                 )
             }
 

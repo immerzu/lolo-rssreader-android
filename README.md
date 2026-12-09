@@ -64,8 +64,13 @@ Requirements: Android 8.0 (API 26) or newer.
 
 - All feeds, articles and favourites stay in the app's local database; there is no account, no
   cloud synchronisation, no analytics and no advertising.
-- Permissions: `INTERNET` and `ACCESS_NETWORK_STATE` for fetching feeds, `POST_NOTIFICATIONS`
-  (Android 13+) for optional new-article notifications.
+- Permissions declared in the installed APK:
+  - `INTERNET` and `ACCESS_NETWORK_STATE` — fetching feeds and article pages.
+  - `POST_NOTIFICATIONS` (Android 13+) — optional notifications about new articles.
+  - `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE` — added by WorkManager so that
+    the optional background refresh can run while the device is idle and resume after a reboot.
+  - `de.lolo.rssreader.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` — signature permission from
+    AndroidX that keeps dynamically registered broadcast receivers inside the app.
 - Cleartext HTTP is disabled; feeds must be served via HTTPS.
 
 ## Technical overview

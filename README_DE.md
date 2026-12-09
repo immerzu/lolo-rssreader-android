@@ -65,8 +65,14 @@ Voraussetzung: Android 8.0 (API 26) oder neuer.
 
 - Alle Feeds, Artikel und Favoriten bleiben in der lokalen Datenbank der App. Kein Konto, keine
   Cloud-Synchronisierung, keine Analyse, keine Werbung.
-- Berechtigungen: `INTERNET` und `ACCESS_NETWORK_STATE` für den Feed-Abruf, `POST_NOTIFICATIONS`
-  (Android 13+) für optionale Benachrichtigungen.
+- In der installierten APK deklarierte Berechtigungen:
+  - `INTERNET` und `ACCESS_NETWORK_STATE` — Abruf von Feeds und Artikelseiten.
+  - `POST_NOTIFICATIONS` (Android 13+) — optionale Benachrichtigungen bei neuen Artikeln.
+  - `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` und `FOREGROUND_SERVICE` — von WorkManager ergänzt,
+    damit die optionale Hintergrundaktualisierung auch im Ruhezustand läuft und nach einem Neustart
+    wieder aufgenommen wird.
+  - `de.lolo.rssreader.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` — Signatur-Berechtigung aus
+    AndroidX, die dynamisch registrierte Broadcast-Empfänger in der App hält.
 - Unverschlüsseltes HTTP ist deaktiviert; Feeds müssen über HTTPS erreichbar sein.
 
 ## Technischer Überblick
