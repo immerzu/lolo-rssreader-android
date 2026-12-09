@@ -924,13 +924,21 @@ private fun buildReaderHtml(
     if (rawBody.isBlank()) {
         return null
     }
+    val articleTapUrl = buildArticleTapUrl(article.link)
+    // AUD2-01: Bilder werden als Link auf den Artikel ausgegeben, damit der Bild-Tipp auch
+    // OHNE JavaScript funktioniert (der WebViewClient faengt das app-eigene Schema ab).
+    // Frueher hing diese Funktion am eingebetteten Skript und ging bei js=false verloren.
+    val bodyHtml = if (showImages && articleTapUrl.isNotBlank()) {
+        wrapReaderImagesWithArticleLink(rawBody, articleTapUrl)
+    } else {
+        rawBody
+    }
     val twitterScript = ""
     val imageRule = if (showImages) {
         ""
     } else {
         "img, figure { display: none !important; }"
     }
-    val articleTapUrl = buildArticleTapUrl(article.link)
     val imageTapScript = if (articleTapUrl.isNotBlank()) {
         """
         <script>
@@ -1241,7 +1249,7 @@ private fun buildReaderHtml(
         <body>
           <h1><a href="${TextUtils.htmlEncode(article.link)}">$encodedTitle</a></h1>
           ${encodedDate?.let { """<div class="meta">$it</div>""" } ?: ""}
-          $rawBody
+          $bodyHtml
         </body>
         </html>
     """.trimIndent()
@@ -1310,6 +1318,33 @@ internal fun buildArticleTapUrl(link: String): String =
 // Test und Produktion nutzen dadurch exakt denselben Generierungspfad.
 internal fun buildArticleUrlAssignment(articleTapUrl: String): String =
     "var articleUrl = ${toJavaScriptStringLiteral(articleTapUrl)};"
+
+/**
+ * AUD2-01: Wickelt jedes Artikelbild in einen Link auf den Artikel, damit der Bild-Tipp auch
+ * ohne JavaScript funktioniert - der WebViewClient faengt das app-eigene Schema ab.
+ *
+ * Bilder, die bereits in einem Link stehen, bleiben unveraendert. Ohne Bilder oder ohne
+ * Artikel-Link wird das HTML unveraendert zurueckgegeben (keine Serialisierung).
+ */
+internal fun wrapReaderImagesWithArticleLink(bodyHtml: String, articleTapUrl: String): String {
+    if (bodyHtml.isBlank() || articleTapUrl.isBlank()) {
+        return bodyHtml
+    }
+    if (!bodyHtml.contains("<img", ignoreCase = true)) {
+        return bodyHtml
+    }
+    val document = Jsoup.parseBodyFragment(bodyHtml)
+    val images = document.select("img").filter { image ->
+        image.parent()?.tagName()?.equals("a", ignoreCase = true) != true
+    }
+    if (images.isEmpty()) {
+        return bodyHtml
+    }
+    images.forEach { image ->
+        image.wrap("""<a href="$articleTapUrl"></a>""")
+    }
+    return document.body().html()
+}
 
 private fun String.normalizeReaderBodyHtml(
     loadProfile: ReaderLoadProfile,
@@ -1380,12 +1415,11 @@ private fun String.stripVideoSizeAttributes(): String {
 }
 
 // AUD2-01: JavaScript wird nur noch fuer Funktionen aktiviert, die es wirklich brauchen:
-// den app-eigenen Bild-Tap (rssreader-article://) und Twitter-Embeds. Normale Links
-// (http/https), Fragment-Links (#) und mailto laufen ohne JavaScript ueber
-// shouldOverrideUrlLoading. Vorher genuegte ein einziger href="http im Artikel.
+// Twitter-Embeds sowie Fragment- und mailto-Links. Normale Links (http/https) laufen ohne
+// JavaScript ueber shouldOverrideUrlLoading; der Bild-Tipp funktioniert ueber den im HTML
+// erzeugten rssreader-article:-Link (wrapReaderImagesWithArticleLink).
 internal fun String.requiresReaderJavaScript(): Boolean {
-    return contains(IMAGE_TAP_SCHEME) ||
-        contains("platform.twitter.com/widgets.js") ||
+    return contains("platform.twitter.com/widgets.js") ||
         contains("href=\"#", ignoreCase = true) || contains("href='#", ignoreCase = true) ||
         contains("mailto:", ignoreCase = true)
 }

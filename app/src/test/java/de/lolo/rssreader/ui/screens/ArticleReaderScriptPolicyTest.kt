@@ -30,10 +30,12 @@ class ArticleReaderScriptPolicyTest {
     }
 
     @Test
-    fun bildTapSchemaBrauchtJavaScript() {
-        assertTrue(
-            """<img src="rssreader-article://open?url=https%3A%2F%2Fexample.com%2Fbild.jpg">"""
-                .requiresReaderJavaScript()
+    fun artikelSchemaBrauchtKeinJavaScript() {
+        // AUD2-01/FIX-003: Das app-eigene Schema wird im HTML als Link erzeugt und vom
+        // WebViewClient behandelt - JavaScript ist dafuer nicht noetig.
+        assertFalse(
+            """<a href="rssreader-article://open?url=https%3A%2F%2Fexample.com">
+                <img src="https://example.com/bild.jpg"></a>""".requiresReaderJavaScript()
         )
     }
 
