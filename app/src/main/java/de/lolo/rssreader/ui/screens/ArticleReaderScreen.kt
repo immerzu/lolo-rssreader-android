@@ -1572,19 +1572,62 @@ private fun handleExternalNavigation(
     targetUri: Uri?,
     isMainFrame: Boolean
 ): Boolean {
-    if (normalizeReaderNavigationScheme(targetUri?.scheme) == IMAGE_TAP_SCHEME) {
-        openArticleInBrowser(context, targetUri?.getQueryParameter("url"))
-        return true
+    return when (decideReaderNavigation(targetUri?.scheme, isMainFrame)) {
+        ReaderNavigationDecision.OPEN_ARTICLE -> {
+            openArticleInBrowser(context, targetUri?.getQueryParameter("url"))
+            true
+        }
+        ReaderNavigationDecision.OPEN_EXTERNAL -> {
+            openArticleInBrowser(context, targetUri?.toString())
+            true
+        }
+        ReaderNavigationDecision.BLOCK -> {
+            DebugLogger.w(
+                TAG,
+                "Reader-Navigation blockiert: mainFrame=$isMainFrame, uri=${UrlRedaction.redactForLog(targetUri?.toString())}"
+            )
+            true
+        }
+        ReaderNavigationDecision.ALLOW_IN_WEBVIEW -> false
     }
-    if (!isMainFrame || targetUri == null) {
-        return false
+}
+
+/**
+ * AUD2-01/FIX-004: Entscheidet, was mit einer WebView-Navigation passiert.
+ *
+ * Das app-eigene Schema wird nur im Hauptdokument akzeptiert. Ein Unterframe (z. B. ein
+ * erlaubtes HTTPS-Embed) darf keine externe Aktion ausloesen - genau das war vorher moeglich,
+ * weil der Schema-Zweig vor der isMainFrame-Pruefung stand.
+ */
+internal fun decideReaderNavigation(
+    scheme: String?,
+    isMainFrame: Boolean
+): ReaderNavigationDecision {
+    if (scheme == null) {
+        return ReaderNavigationDecision.ALLOW_IN_WEBVIEW
     }
-    if (!isReaderExternallyOpenableScheme(targetUri.scheme)) {
-        DebugLogger.w(TAG, "Reader-Navigation blockiert: uri=${targetUri}")
-        return true
+    if (normalizeReaderNavigationScheme(scheme) == IMAGE_TAP_SCHEME) {
+        return if (isMainFrame) {
+            ReaderNavigationDecision.OPEN_ARTICLE
+        } else {
+            ReaderNavigationDecision.BLOCK
+        }
     }
-    openArticleInBrowser(context, targetUri.toString())
-    return true
+    if (!isMainFrame) {
+        return ReaderNavigationDecision.ALLOW_IN_WEBVIEW
+    }
+    return if (isReaderExternallyOpenableScheme(scheme)) {
+        ReaderNavigationDecision.OPEN_EXTERNAL
+    } else {
+        ReaderNavigationDecision.BLOCK
+    }
+}
+
+internal enum class ReaderNavigationDecision {
+    OPEN_ARTICLE,
+    OPEN_EXTERNAL,
+    BLOCK,
+    ALLOW_IN_WEBVIEW
 }
 
 private fun shouldBlockReaderSubresource(targetUri: Uri?, isMainFrame: Boolean): Boolean {
