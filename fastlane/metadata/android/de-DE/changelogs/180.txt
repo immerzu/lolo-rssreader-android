@@ -1,0 +1,1 @@
+Version 1.87.51: Im Artikel-Reader öffnet der blaue Titel wieder den Originalartikel im Browser, und eingebettete YouTube-Videos werden wieder angezeigt und abgespielt. Beide Fehler waren durch die Sicherheitskorrekturen der Vorgängerversion entstanden.
