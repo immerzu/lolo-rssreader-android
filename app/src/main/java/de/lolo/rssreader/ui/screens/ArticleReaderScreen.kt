@@ -1247,7 +1247,7 @@ private fun buildReaderHtml(
           $imageTapScript
         </head>
         <body>
-          <h1><a href="${TextUtils.htmlEncode(article.link)}">$encodedTitle</a></h1>
+          <h1><a href="${buildReaderTitleHref(article.link, articleTapUrl)}">$encodedTitle</a></h1>
           ${encodedDate?.let { """<div class="meta">$it</div>""" } ?: ""}
           $bodyHtml
         </body>
@@ -1318,6 +1318,15 @@ internal fun buildArticleTapUrl(link: String): String =
 // Test und Produktion nutzen dadurch exakt denselben Generierungspfad.
 internal fun buildArticleUrlAssignment(articleTapUrl: String): String =
     "var articleUrl = ${toJavaScriptStringLiteral(articleTapUrl)};"
+
+// RSS-HOTFIX-002: Der Titel-Link zeigt auf das app-eigene Schema, nicht auf die Artikel-URL
+// selbst. Grund: Die WebView wird mit der Artikel-URL als Basis geladen; ein Klick auf genau
+// diese URL ist fuer Chromium eine Navigation auf dasselbe Dokument und loest deshalb KEINEN
+// WebViewClient-Aufruf aus (kein shouldOverrideUrlLoading, kein Browserstart). Ueber das
+// app-eigene Schema laeuft der Klick auch ohne JavaScript zuverlaessig durch
+// handleExternalNavigation. Ohne Artikel-Tap-URL bleibt der bisherige Link erhalten.
+internal fun buildReaderTitleHref(articleLink: String, articleTapUrl: String): String =
+    articleTapUrl.ifBlank { TextUtils.htmlEncode(articleLink) }
 
 /**
  * AUD2-01: Wickelt jedes Artikelbild in einen Link auf den Artikel, damit der Bild-Tipp auch
@@ -1415,13 +1424,14 @@ private fun String.stripVideoSizeAttributes(): String {
 }
 
 // AUD2-01: JavaScript wird nur noch fuer Funktionen aktiviert, die es wirklich brauchen:
-// Twitter-Embeds sowie Fragment- und mailto-Links. Normale Links (http/https) laufen ohne
-// JavaScript ueber shouldOverrideUrlLoading; der Bild-Tipp funktioniert ueber den im HTML
-// erzeugten rssreader-article:-Link (wrapReaderImagesWithArticleLink).
+// Twitter-Embeds, Fragment- und mailto-Links sowie eingebettete Medien (iframe/video/embed/
+// object). Normale Links (http/https) laufen ohne JavaScript ueber shouldOverrideUrlLoading; der
+// Bild-Tipp und der Titel-Link funktionieren ueber den im HTML erzeugten rssreader-article:-Link.
 internal fun String.requiresReaderJavaScript(): Boolean {
     return contains("platform.twitter.com/widgets.js") ||
         contains("href=\"#", ignoreCase = true) || contains("href='#", ignoreCase = true) ||
-        contains("mailto:", ignoreCase = true)
+        contains("mailto:", ignoreCase = true) ||
+        readerMediaEmbedTagRegex.containsMatchIn(this)
 }
 
 private fun analyzeReaderLoad(article: ArticleEntity?): ReaderLoadProfile {
@@ -1994,6 +2004,14 @@ private val readerHeavyMediaTagRegex = Regex(
 )
 private val readerComplexHtmlRegex = Regex(
     "<\\s*(?:a|iframe|video|embed|object|table|blockquote|pre|code|ul|ol|li|h[2-6])\\b|twitter-tweet|instagram-media|tiktok",
+    RegexOption.IGNORE_CASE
+)
+// RSS-HOTFIX-002: Eingebettete Medien brauchen JavaScript - ohne laeuft z. B. der
+// YouTube-Player nicht ("aktiviere JavaScript"). Geprueft werden tatsaechliche Tags im
+// bereits bereinigten HTML, nicht beliebige Textfragmente. Unsichere Quellen (data:,
+// javascript:, file:, content:) sind zu diesem Zeitpunkt schon entfernt.
+private val readerMediaEmbedTagRegex = Regex(
+    "<\\s*(?:iframe|video|embed|object)\\b",
     RegexOption.IGNORE_CASE
 )
 private val destroyedReaderWebViews = WeakHashMap<WebView, Boolean>()

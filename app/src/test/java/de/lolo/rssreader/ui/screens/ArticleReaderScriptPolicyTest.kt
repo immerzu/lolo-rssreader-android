@@ -62,4 +62,40 @@ class ArticleReaderScriptPolicyTest {
         assertFalse("".requiresReaderJavaScript())
         assertFalse("<p>Nur Text.</p>".requiresReaderJavaScript())
     }
+
+    @Test
+    fun eingebettetesVideoBrauchtJavaScript() {
+        // RSS-HOTFIX-002: Ohne JavaScript zeigt der YouTube-Player nur
+        // "Ein Fehler ist aufgetreten ... aktiviere JavaScript".
+        assertTrue(
+            """<iframe src="https://www.youtube.com/embed/OuSyeDNHzbw" allowfullscreen></iframe>"""
+                .requiresReaderJavaScript()
+        )
+    }
+
+    @Test
+    fun videoEmbedObjectBrauchenJavaScript() {
+        assertTrue("""<video src="https://example.com/v.mp4"></video>""".requiresReaderJavaScript())
+        assertTrue("""<embed src="https://example.com/m.swf">""".requiresReaderJavaScript())
+        assertTrue("""<object data="https://example.com/o"></object>""".requiresReaderJavaScript())
+    }
+
+    @Test
+    fun medienAlsTextOhneTagBrauchenKeinJavaScript() {
+        assertFalse(
+            """<p>Hier steht nur das Wort iframe und video im Text.</p>"""
+                .requiresReaderJavaScript()
+        )
+    }
+
+    @Test
+    fun entfernterIframeBrauchtKeinJavaScript() {
+        // Nach dem Sanitizer ist ein data:-iframe gar nicht mehr im HTML - dann braucht der
+        // bereinigte Inhalt auch kein JavaScript.
+        val sanitized = sanitizeReaderBodyHtmlForTest(
+            """<iframe src="data:text/html,<script>alert(1)</script>"></iframe>"""
+        )
+
+        assertFalse(sanitized.requiresReaderJavaScript())
+    }
 }
