@@ -80,6 +80,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 
@@ -91,45 +92,84 @@ internal const val ARTICLE_LIST_PAGE_SIZE = 100
 // die vollstaendigen Artikelzeilen (inklusive HTML) jedes besuchten Feeds
 // (Audit RSS-A16). Gespeichert wird nur noch die schlanke Listenprojektion.
 //
-// RSS-FIX-004: Der Kontext (Feed, Filter, Sortierung, Limit) gehoert zum Schluessel.
-// Sonst wuerde ein zwischenzeitlich geladener Vorab-Stand ohne Filter nach dem Umschalten
-// auf "nur ungelesene" fremde Artikel zeigen.
-internal data class ArticleListCacheKey(
+// RSS-FIX-005: Der Schluessel beschreibt den Abfragekontext (Feed, Filter, Sortierung) -
+// bewusst ohne Paging-Limit, damit ein wachsendes Limit den Zwischenspeicher nicht
+// unbegrenzt wachsen laesst. Gespeichert wird hoechstens eine Seite.
+internal data class ArticleListQueryKey(
     val feedId: Long,
     val unreadOnly: Boolean,
-    val newestFirst: Boolean,
-    val limit: Int
+    val newestFirst: Boolean
 )
 
-internal data class ArticleListCacheEntry(
-    val key: ArticleListCacheKey,
+internal data class ArticleListSnapshot(
+    val key: ArticleListQueryKey,
     val articles: List<ArticleListItem>
 )
 
+internal const val ARTICLE_LIST_CACHE_MAX = ARTICLE_LIST_PAGE_SIZE
+
 internal object ArticleListScreenArticleCache {
-    private val _entry = MutableStateFlow<ArticleListCacheEntry?>(null)
-    val entry: StateFlow<ArticleListCacheEntry?> = _entry
+    private val _snapshot = MutableStateFlow<ArticleListSnapshot?>(null)
+    val snapshot: StateFlow<ArticleListSnapshot?> = _snapshot
 
-    fun get(key: ArticleListCacheKey): List<ArticleListItem> =
-        _entry.value?.takeIf { it.key == key }?.articles.orEmpty()
+    fun get(key: ArticleListQueryKey): List<ArticleListItem> =
+        _snapshot.value?.takeIf { it.key == key }?.articles.orEmpty()
 
-    fun put(key: ArticleListCacheKey, articles: List<ArticleListItem>) {
-        _entry.value = ArticleListCacheEntry(key, articles)
+    /** Ergebnis der beobachteten Liste - ersetzt den Stand immer. */
+    fun put(key: ArticleListQueryKey, articles: List<ArticleListItem>) {
+        _snapshot.value = ArticleListSnapshot(key, articles.take(ARTICLE_LIST_CACHE_MAX))
+    }
+
+    /**
+     * Ergebnis des Vorabladens: schreibt nur, wenn fuer diesen Kontext noch kein Stand
+     * vorliegt. Ein spaet eintreffendes Vorabladen kann damit keinen neueren
+     * Flow-Stand ueberschreiben; fuer einen anderen Feed/Kontext ist es der gewuenschte
+     * Wechsel.
+     */
+    fun putIfAbsent(key: ArticleListQueryKey, articles: List<ArticleListItem>) {
+        if (_snapshot.value?.key == key) {
+            return
+        }
+        _snapshot.value = ArticleListSnapshot(key, articles.take(ARTICLE_LIST_CACHE_MAX))
     }
 
     fun clear() {
-        _entry.value = null
+        _snapshot.value = null
     }
 }
 
 /**
- * RSS-FIX-004: Solange weder die beobachtete Liste noch ein passender Zwischenstand vorliegt,
- * wird ein Ladezustand gezeigt - nie eine irrefuehrende leere Liste mit "0 ungelesen".
+ * RSS-FIX-004/005: Solange weder die beobachtete Liste noch ein passender Zwischenstand
+ * vorliegt, wird ein Ladezustand gezeigt - nie eine irrefuehrende leere Liste.
  */
 internal fun shouldShowArticleListLoading(
     observedArticles: List<ArticleListItem>?,
     visibleArticles: List<ArticleListItem>
 ): Boolean = observedArticles == null && visibleArticles.isEmpty()
+
+/**
+ * RSS-FIX-005: Favoriten gelten erst als leer, wenn die Liste tatsaechlich geladen wurde
+ * (leere Emission) und die Zaehlung 0 bestaetigt - nicht schon beim initialen Zaehlerwert.
+ */
+internal fun shouldShowFavoritesEmpty(
+    observedArticles: List<ArticleListItem>?,
+    visibleArticles: List<ArticleListItem>,
+    totalArticleCount: Int?
+): Boolean =
+    observedArticles != null && visibleArticles.isEmpty() && totalArticleCount == 0
+
+/**
+ * RSS-FIX-005: "Keine ungelesenen Artikel" erst nach geladener Liste und bestaetigtem
+ * Gesamtbestand - der initiale Zaehlerwert 0 darf keinen falschen Leerzustand ausloesen.
+ */
+internal fun shouldShowNoUnreadEmpty(
+    showUnreadOnly: Boolean,
+    observedArticles: List<ArticleListItem>?,
+    visibleArticles: List<ArticleListItem>,
+    totalArticleCount: Int?
+): Boolean =
+    showUnreadOnly && observedArticles != null && visibleArticles.isEmpty() &&
+        (totalArticleCount ?: 0) > 0
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -167,43 +207,47 @@ fun ArticleListScreen(
         mutableIntStateOf(ARTICLE_LIST_PAGE_SIZE)
     }
     val newestFirst = entrySortOrder == EntrySortOrder.NEWEST_FIRST
-    val observedArticles by remember(repository, feedId, showUnreadOnly, newestFirst, pageLimit) {
+    val articleListQueryKey = remember(feedId, showUnreadOnly, newestFirst) {
+        ArticleListQueryKey(
+            feedId = feedId,
+            unreadOnly = showUnreadOnly,
+            newestFirst = newestFirst
+        )
+    }
+    // RSS-FIX-005: Das beobachtete Ergebnis traegt seinen Abfragekontext mit. Ein spaet
+    // eintreffendes Ergebnis eines alten Flows (Feed-/Filter-/Sortierwechsel) wird verworfen.
+    val observedSnapshot by remember(repository, articleListQueryKey, pageLimit) {
         repository.observeArticleListItems(
             feedId = feedId,
             unreadOnly = showUnreadOnly,
             newestFirst = newestFirst,
             limit = pageLimit
-        )
+        ).map { ArticleListSnapshot(articleListQueryKey, it) }
     }.collectAsState(initial = null)
-    val articleListCacheKey = remember(feedId, showUnreadOnly, newestFirst, pageLimit) {
-        ArticleListCacheKey(
-            feedId = feedId,
-            unreadOnly = showUnreadOnly,
-            newestFirst = newestFirst,
-            limit = pageLimit
-        )
-    }
+    val observedArticles = observedSnapshot
+        ?.takeIf { it.key == articleListQueryKey }
+        ?.articles
     // RSS-FIX-004: Der vorab geladene Stand wird beobachtet (nicht nur einmal gelesen).
-    // Dadurch erscheint die Liste, sobald die Abfrage fertig ist - auch wenn sie erst
-    // kurz nach dem ersten Frame eintrifft.
-    val cachedEntry by ArticleListScreenArticleCache.entry.collectAsState()
-    val cachedArticles = cachedEntry
-        ?.takeIf { it.key == articleListCacheKey }
+    val cachedSnapshot by ArticleListScreenArticleCache.snapshot.collectAsState()
+    val cachedArticles = cachedSnapshot
+        ?.takeIf { it.key == articleListQueryKey }
         ?.articles
         .orEmpty()
-    LaunchedEffect(articleListCacheKey, observedArticles) {
+    LaunchedEffect(articleListQueryKey, observedArticles) {
         observedArticles?.let { loadedArticles ->
-            ArticleListScreenArticleCache.put(articleListCacheKey, loadedArticles)
+            ArticleListScreenArticleCache.put(articleListQueryKey, loadedArticles)
         }
     }
     val visibleArticles = observedArticles ?: cachedArticles
     // Zaehler kommen aus eigenen COUNT-Abfragen; sie sind unabhaengig von der Seitengroesse.
+    // RSS-FIX-005: initial `null` (noch nicht geladen) statt 0 - sonst entstuende ein
+    // falscher Leerzustand, bevor die Datenbank geantwortet hat.
     val unreadCount by remember(repository, feedId) {
         repository.observeUnreadCount(feedId)
-    }.collectAsState(initial = 0)
+    }.collectAsState(initial = null)
     val totalArticleCount by remember(repository, feedId) {
         repository.observeArticleCount(feedId)
-    }.collectAsState(initial = 0)
+    }.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     var showRefreshIndicator by remember { mutableStateOf(false) }
@@ -492,7 +536,7 @@ fun ArticleListScreen(
                 ) {
                     CircularProgressIndicator()
                 }
-            } else if (isFavorites && totalArticleCount == 0) {
+            } else if (shouldShowFavoritesEmpty(observedArticles, visibleArticles, totalArticleCount)) {
                 // Leerzustand des virtuellen Favoriten-Feeds: Die Ansicht bleibt offen,
                 // der Startseiten-Eintrag verschwindet erst beim Zurueckgehen.
                 Box(
@@ -507,7 +551,7 @@ fun ArticleListScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            } else if (showUnreadOnly && visibleArticles.isEmpty() && totalArticleCount > 0) {
+            } else if (shouldShowNoUnreadEmpty(showUnreadOnly, observedArticles, visibleArticles, totalArticleCount)) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -531,8 +575,8 @@ fun ArticleListScreen(
                     Text(
                         text = pluralStringResource(
                             R.plurals.article_list_unread_count,
-                            unreadCount,
-                            unreadCount
+                            unreadCount ?: 0,
+                            unreadCount ?: 0
                         ),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

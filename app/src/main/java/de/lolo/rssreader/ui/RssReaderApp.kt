@@ -46,7 +46,7 @@ import de.lolo.rssreader.data.settings.EntrySortOrder
 import de.lolo.rssreader.data.settings.SettingsRepository
 import de.lolo.rssreader.sync.RefreshScheduler
 import de.lolo.rssreader.ui.navigation.Screen
-import de.lolo.rssreader.ui.screens.ArticleListCacheKey
+import de.lolo.rssreader.ui.screens.ArticleListQueryKey
 import de.lolo.rssreader.ui.screens.ARTICLE_LIST_PAGE_SIZE
 import de.lolo.rssreader.ui.screens.ArticleListScreen
 import de.lolo.rssreader.ui.screens.ArticleListScreenArticleCache
@@ -58,6 +58,7 @@ import de.lolo.rssreader.ui.screens.SearchScreen
 import de.lolo.rssreader.ui.screens.SettingsRouteScreen
 import de.lolo.rssreader.ui.screens.findHostActivity
 import de.lolo.rssreader.ui.theme.RssReaderTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -242,27 +243,36 @@ fun RssReaderApp(
                         settingsLoaded = settings != null,
                         isForegroundRefreshing = foregroundRefreshInProgress,
                         onOpenFeed = { feedId ->
-                            // RSS-FIX-004: Erste Seite beim Klick vorladen, damit der
-                            // Listen-Screen beim ersten Frame bereits gespeicherte Artikel hat
-                            // und nicht auf die asynchrone Flow-Emission warten muss.
+                            // RSS-FIX-005: Erste Seite beim Klick vorladen. Der gespeicherte
+                            // Ungelesen-Filter des Feeds wird zuvor gelesen (DataStore), damit
+                            // der Vorabstand exakt zum spaeteren Abfragekontext passt.
                             val newestFirst =
                                 loadedSettings.entrySortOrder == EntrySortOrder.NEWEST_FIRST
-                            val prefetchKey = ArticleListCacheKey(
-                                feedId = feedId,
-                                unreadOnly = false,
-                                newestFirst = newestFirst,
-                                limit = ARTICLE_LIST_PAGE_SIZE
-                            )
                             scope.launch {
-                                runCatching {
-                                    ArticleListScreenArticleCache.put(
-                                        prefetchKey,
-                                        repository.loadArticleListItems(
+                                try {
+                                    val unreadOnly =
+                                        settingsRepository.unreadOnlyFilterForFeed(feedId).first()
+                                    val prefetched = repository.loadArticleListItems(
+                                        feedId = feedId,
+                                        unreadOnly = unreadOnly,
+                                        newestFirst = newestFirst,
+                                        limit = ARTICLE_LIST_PAGE_SIZE
+                                    )
+                                    ArticleListScreenArticleCache.putIfAbsent(
+                                        ArticleListQueryKey(
                                             feedId = feedId,
-                                            unreadOnly = false,
-                                            newestFirst = newestFirst,
-                                            limit = ARTICLE_LIST_PAGE_SIZE
-                                        )
+                                            unreadOnly = unreadOnly,
+                                            newestFirst = newestFirst
+                                        ),
+                                        prefetched
+                                    )
+                                } catch (cancellation: CancellationException) {
+                                    throw cancellation
+                                } catch (error: Exception) {
+                                    DebugLogger.w(
+                                        "RssReaderApp",
+                                        "Vorabladen der Artikelliste fehlgeschlagen: feedId=$feedId",
+                                        error
                                     )
                                 }
                             }

@@ -8,11 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * RSS-FIX-004: Zwischenspeicher der Artikelliste.
+ * RSS-FIX-004/005: Zwischenspeicher der Artikelliste.
  *
- * Der Kontext (Feed, Filter, Sortierung, Limit) gehoert zum Schluessel. Sonst zeigt die
- * Liste nach einem Filterwechsel kurz oder dauerhaft Artikel des falschen Stands - genau der
- * Fall "leere/falsche Liste nach dem Start".
+ * Der Schluessel beschreibt den Abfragekontext (Feed, Filter, Sortierung) ohne Paging-Limit.
+ * Ein spaet eintreffendes Vorabladen darf keinen neueren Flow-Stand ueberschreiben, und der
+ * Speicher bleibt auf eine Seite begrenzt.
  */
 class ArticleListCacheTest {
 
@@ -29,8 +29,8 @@ class ArticleListCacheTest {
         isFavorite = false
     )
 
-    private fun key(unreadOnly: Boolean = false, newestFirst: Boolean = true, limit: Int = 100) =
-        ArticleListCacheKey(feedId, unreadOnly, newestFirst, limit)
+    private fun key(unreadOnly: Boolean = false, newestFirst: Boolean = true, feed: Long = feedId) =
+        ArticleListQueryKey(feedId = feed, unreadOnly = unreadOnly, newestFirst = newestFirst)
 
     @After
     fun tearDown() {
@@ -40,26 +40,47 @@ class ArticleListCacheTest {
     @Test
     fun vorabGeladeneListeWirdFuerDenGleichenKontextGeliefert() {
         val articles = listOf(item(1), item(2))
-        ArticleListScreenArticleCache.put(key(), articles)
+        ArticleListScreenArticleCache.putIfAbsent(key(), articles)
 
         assertEquals(articles, ArticleListScreenArticleCache.get(key()))
     }
 
     @Test
-    fun fremderFeedBekommtKeineArtikel() {
-        ArticleListScreenArticleCache.put(key(), listOf(item(1)))
+    fun spaetesVorabladenUeberschreibtNeuerenFlowStandNicht() {
+        val flowStand = listOf(item(10), item(11))
+        ArticleListScreenArticleCache.put(key(), flowStand)
+
+        // Vorabladen endet nach dem Flow und traegt aeltere Daten.
+        ArticleListScreenArticleCache.putIfAbsent(key(), listOf(item(1)))
+
+        assertEquals(
+            "Ein spaetes Vorabladen darf den neueren Stand nicht ersetzen",
+            flowStand,
+            ArticleListScreenArticleCache.get(key())
+        )
+    }
+
+    @Test
+    fun vorabladenFuerAnderenFeedErsetztDenStand() {
+        ArticleListScreenArticleCache.putIfAbsent(key(feed = 7L), listOf(item(1)))
+        ArticleListScreenArticleCache.putIfAbsent(key(feed = 8L), listOf(item(2)))
+
+        assertEquals(listOf(2L), ArticleListScreenArticleCache.get(key(feed = 8L)).map { it.id })
+        assertTrue(ArticleListScreenArticleCache.get(key(feed = 7L)).isEmpty())
+    }
+
+    @Test
+    fun schnellerFeedwechselZeigtKeineFremdArtikel() {
+        ArticleListScreenArticleCache.put(key(feed = 7L), listOf(item(1), item(2)))
 
         assertTrue(
             "Ein anderer Feed darf nie den Stand des vorigen Feeds sehen",
-            ArticleListScreenArticleCache.get(
-                ArticleListCacheKey(feedId = 8L, unreadOnly = false, newestFirst = true, limit = 100)
-            ).isEmpty()
+            ArticleListScreenArticleCache.get(key(feed = 8L)).isEmpty()
         )
     }
 
     @Test
     fun filterwechselLiefertKeineUngefiltertenArtikel() {
-        // Vorab geladen ohne Filter (Normalfall beim Feed-Klick).
         ArticleListScreenArticleCache.put(key(unreadOnly = false), listOf(item(1), item(2, read = true)))
 
         assertTrue(
@@ -76,18 +97,15 @@ class ArticleListCacheTest {
     }
 
     @Test
-    fun seitenGroesseGehoertZumKontext() {
-        ArticleListScreenArticleCache.put(key(limit = 100), listOf(item(1)))
+    fun cacheIstAufDieErsteSeiteBegrenzt() {
+        val many = (1L..250L).map { item(it) }
+        ArticleListScreenArticleCache.put(key(), many)
 
-        assertTrue(ArticleListScreenArticleCache.get(key(limit = 200)).isEmpty())
-    }
-
-    @Test
-    fun neueEintraegeErsetzenDenAltenStand() {
-        ArticleListScreenArticleCache.put(key(), listOf(item(1)))
-        ArticleListScreenArticleCache.put(key(), listOf(item(2), item(3)))
-
-        assertEquals(listOf(2L, 3L), ArticleListScreenArticleCache.get(key()).map { it.id })
+        assertEquals(
+            "Der Zwischenspeicher darf nicht mit dem Paging-Limit wachsen",
+            ARTICLE_LIST_CACHE_MAX,
+            ArticleListScreenArticleCache.get(key()).size
+        )
     }
 
     @Test
@@ -117,6 +135,44 @@ class ArticleListCacheTest {
         assertFalse(
             "Vorhandene Artikel sind kein Ladezustand",
             shouldShowArticleListLoading(observedArticles = loaded, visibleArticles = loaded)
+        )
+    }
+
+    @Test
+    fun favoritenGeltenErstNachGeladenerListeAlsLeer() {
+        assertFalse(
+            "Der initiale Zaehlerwert 0 darf keinen Leerzustand ausloesen",
+            shouldShowFavoritesEmpty(observedArticles = null, visibleArticles = emptyList(), totalArticleCount = 0)
+        )
+        assertFalse(
+            "Ohne bestaetigte Zaehlung kein Leerzustand",
+            shouldShowFavoritesEmpty(observedArticles = emptyList(), visibleArticles = emptyList(), totalArticleCount = null)
+        )
+        assertTrue(
+            "Leere Favoritenliste mit bestaetigter 0 ist der echte Leerzustand",
+            shouldShowFavoritesEmpty(observedArticles = emptyList(), visibleArticles = emptyList(), totalArticleCount = 0)
+        )
+        assertFalse(
+            shouldShowFavoritesEmpty(observedArticles = listOf(item(1)), visibleArticles = listOf(item(1)), totalArticleCount = 0)
+        )
+    }
+
+    @Test
+    fun keineUngelesenenErstNachBestaetigtemBestand() {
+        assertFalse(
+            "Der initiale Zaehlerwert 0 darf keinen Leerzustand ausloesen",
+            shouldShowNoUnreadEmpty(true, observedArticles = emptyList(), visibleArticles = emptyList(), totalArticleCount = null)
+        )
+        assertFalse(
+            "Ohne geladene Liste kein Leerzustand",
+            shouldShowNoUnreadEmpty(true, observedArticles = null, visibleArticles = emptyList(), totalArticleCount = 5)
+        )
+        assertTrue(
+            shouldShowNoUnreadEmpty(true, observedArticles = emptyList(), visibleArticles = emptyList(), totalArticleCount = 5)
+        )
+        assertFalse(
+            "Ohne Filter kein Leerzustand",
+            shouldShowNoUnreadEmpty(false, observedArticles = emptyList(), visibleArticles = emptyList(), totalArticleCount = 5)
         )
     }
 }
