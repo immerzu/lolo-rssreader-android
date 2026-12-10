@@ -42,10 +42,14 @@ import de.lolo.rssreader.debug.DebugLogger
 import de.lolo.rssreader.data.network.hasWifiConnection
 import de.lolo.rssreader.data.repository.FeedRepository
 import de.lolo.rssreader.data.settings.AppPreferences
+import de.lolo.rssreader.data.settings.EntrySortOrder
 import de.lolo.rssreader.data.settings.SettingsRepository
 import de.lolo.rssreader.sync.RefreshScheduler
 import de.lolo.rssreader.ui.navigation.Screen
+import de.lolo.rssreader.ui.screens.ArticleListCacheKey
+import de.lolo.rssreader.ui.screens.ARTICLE_LIST_PAGE_SIZE
 import de.lolo.rssreader.ui.screens.ArticleListScreen
+import de.lolo.rssreader.ui.screens.ArticleListScreenArticleCache
 import de.lolo.rssreader.ui.screens.ArticleReaderScreen
 import de.lolo.rssreader.ui.screens.FeedConfigScreen
 import de.lolo.rssreader.ui.screens.HomeScreen
@@ -238,6 +242,30 @@ fun RssReaderApp(
                         settingsLoaded = settings != null,
                         isForegroundRefreshing = foregroundRefreshInProgress,
                         onOpenFeed = { feedId ->
+                            // RSS-FIX-004: Erste Seite beim Klick vorladen, damit der
+                            // Listen-Screen beim ersten Frame bereits gespeicherte Artikel hat
+                            // und nicht auf die asynchrone Flow-Emission warten muss.
+                            val newestFirst =
+                                loadedSettings.entrySortOrder == EntrySortOrder.NEWEST_FIRST
+                            val prefetchKey = ArticleListCacheKey(
+                                feedId = feedId,
+                                unreadOnly = false,
+                                newestFirst = newestFirst,
+                                limit = ARTICLE_LIST_PAGE_SIZE
+                            )
+                            scope.launch {
+                                runCatching {
+                                    ArticleListScreenArticleCache.put(
+                                        prefetchKey,
+                                        repository.loadArticleListItems(
+                                            feedId = feedId,
+                                            unreadOnly = false,
+                                            newestFirst = newestFirst,
+                                            limit = ARTICLE_LIST_PAGE_SIZE
+                                        )
+                                    )
+                                }
+                            }
                             navController.navigate(Screen.ArticleList.create(feedId))
                         },
                         onAddFeed = {

@@ -26,6 +26,7 @@ import androidx.compose.material.pullrefresh.PullRefreshIndicator
 import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -75,6 +76,8 @@ import de.lolo.rssreader.ui.shareArticle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
@@ -82,23 +85,51 @@ import kotlinx.coroutines.withTimeout
 
 private const val SINGLE_FEED_REFRESH_TIMEOUT_MS = 120_000L // 2 Minuten
 // Seitengroesse der Artikelliste (Audit RSS-A16); weitere Seiten werden am Listenende geladen.
-private const val ARTICLE_LIST_PAGE_SIZE = 100
+internal const val ARTICLE_LIST_PAGE_SIZE = 100
 
 // Nur der zuletzt geladene Feed bleibt im Speicher: Die frueher unbegrenzte Map hielt
 // die vollstaendigen Artikelzeilen (inklusive HTML) jedes besuchten Feeds
 // (Audit RSS-A16). Gespeichert wird nur noch die schlanke Listenprojektion.
-private object ArticleListScreenArticleCache {
-    private var lastFeedId: Long? = null
-    private var lastArticles: List<ArticleListItem> = emptyList()
+//
+// RSS-FIX-004: Der Kontext (Feed, Filter, Sortierung, Limit) gehoert zum Schluessel.
+// Sonst wuerde ein zwischenzeitlich geladener Vorab-Stand ohne Filter nach dem Umschalten
+// auf "nur ungelesene" fremde Artikel zeigen.
+internal data class ArticleListCacheKey(
+    val feedId: Long,
+    val unreadOnly: Boolean,
+    val newestFirst: Boolean,
+    val limit: Int
+)
 
-    fun get(feedId: Long): List<ArticleListItem> =
-        if (feedId == lastFeedId) lastArticles else emptyList()
+internal data class ArticleListCacheEntry(
+    val key: ArticleListCacheKey,
+    val articles: List<ArticleListItem>
+)
 
-    fun put(feedId: Long, articles: List<ArticleListItem>) {
-        lastFeedId = feedId
-        lastArticles = articles
+internal object ArticleListScreenArticleCache {
+    private val _entry = MutableStateFlow<ArticleListCacheEntry?>(null)
+    val entry: StateFlow<ArticleListCacheEntry?> = _entry
+
+    fun get(key: ArticleListCacheKey): List<ArticleListItem> =
+        _entry.value?.takeIf { it.key == key }?.articles.orEmpty()
+
+    fun put(key: ArticleListCacheKey, articles: List<ArticleListItem>) {
+        _entry.value = ArticleListCacheEntry(key, articles)
+    }
+
+    fun clear() {
+        _entry.value = null
     }
 }
+
+/**
+ * RSS-FIX-004: Solange weder die beobachtete Liste noch ein passender Zwischenstand vorliegt,
+ * wird ein Ladezustand gezeigt - nie eine irrefuehrende leere Liste mit "0 ungelesen".
+ */
+internal fun shouldShowArticleListLoading(
+    observedArticles: List<ArticleListItem>?,
+    visibleArticles: List<ArticleListItem>
+): Boolean = observedArticles == null && visibleArticles.isEmpty()
 
 @OptIn(
     ExperimentalMaterial3Api::class,
@@ -144,16 +175,28 @@ fun ArticleListScreen(
             limit = pageLimit
         )
     }.collectAsState(initial = null)
-    var lastVisibleArticles by remember(feedId) {
-        mutableStateOf(ArticleListScreenArticleCache.get(feedId))
+    val articleListCacheKey = remember(feedId, showUnreadOnly, newestFirst, pageLimit) {
+        ArticleListCacheKey(
+            feedId = feedId,
+            unreadOnly = showUnreadOnly,
+            newestFirst = newestFirst,
+            limit = pageLimit
+        )
     }
-    LaunchedEffect(feedId, observedArticles) {
+    // RSS-FIX-004: Der vorab geladene Stand wird beobachtet (nicht nur einmal gelesen).
+    // Dadurch erscheint die Liste, sobald die Abfrage fertig ist - auch wenn sie erst
+    // kurz nach dem ersten Frame eintrifft.
+    val cachedEntry by ArticleListScreenArticleCache.entry.collectAsState()
+    val cachedArticles = cachedEntry
+        ?.takeIf { it.key == articleListCacheKey }
+        ?.articles
+        .orEmpty()
+    LaunchedEffect(articleListCacheKey, observedArticles) {
         observedArticles?.let { loadedArticles ->
-            lastVisibleArticles = loadedArticles
-            ArticleListScreenArticleCache.put(feedId, loadedArticles)
+            ArticleListScreenArticleCache.put(articleListCacheKey, loadedArticles)
         }
     }
-    val visibleArticles = observedArticles ?: lastVisibleArticles
+    val visibleArticles = observedArticles ?: cachedArticles
     // Zaehler kommen aus eigenen COUNT-Abfragen; sie sind unabhaengig von der Seitengroesse.
     val unreadCount by remember(repository, feedId) {
         repository.observeUnreadCount(feedId)
@@ -438,7 +481,18 @@ fun ArticleListScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            if (isFavorites && totalArticleCount == 0) {
+            if (shouldShowArticleListLoading(observedArticles, visibleArticles)) {
+                // RSS-FIX-004: Beim Betreten zuerst einen Ladezustand zeigen, statt eine
+                // leere Liste mit "0 ungelesen" vorzutaeuschen.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
+                }
+            } else if (isFavorites && totalArticleCount == 0) {
                 // Leerzustand des virtuellen Favoriten-Feeds: Die Ansicht bleibt offen,
                 // der Startseiten-Eintrag verschwindet erst beim Zurueckgehen.
                 Box(

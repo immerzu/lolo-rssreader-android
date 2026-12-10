@@ -202,6 +202,23 @@ class FeedRepository(
                 .guarded("article_list")
         }
 
+    /**
+     * RSS-FIX-004: Einmalige Abfrage der Artikelliste (ohne Flow). Wird beim Feed-Klick
+     * genutzt, damit die erste Seite schon vor dem Aufbau des Listen-Screens vorliegt.
+     * Filter, Sortierung und Limit entsprechen exakt dem beobachteten Flow.
+     */
+    suspend fun loadArticleListItems(
+        feedId: Long,
+        unreadOnly: Boolean,
+        newestFirst: Boolean,
+        limit: Int
+    ): List<ArticleListItem> =
+        if (feedId == FAVORITES_FEED_ID) {
+            articleDao.loadFavoriteListItems(unreadOnly, newestFirst, limit)
+        } else {
+            articleDao.loadArticleListItems(feedId, unreadOnly, newestFirst, limit)
+        }
+
     fun observeUnreadCount(feedId: Long): Flow<Int> =
         if (feedId == FAVORITES_FEED_ID) {
             articleDao.observeFavoriteUnreadCount().guarded("favorite_unread_count")
