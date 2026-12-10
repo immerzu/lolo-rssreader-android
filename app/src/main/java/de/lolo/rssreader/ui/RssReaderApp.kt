@@ -42,14 +42,10 @@ import de.lolo.rssreader.debug.DebugLogger
 import de.lolo.rssreader.data.network.hasWifiConnection
 import de.lolo.rssreader.data.repository.FeedRepository
 import de.lolo.rssreader.data.settings.AppPreferences
-import de.lolo.rssreader.data.settings.EntrySortOrder
 import de.lolo.rssreader.data.settings.SettingsRepository
 import de.lolo.rssreader.sync.RefreshScheduler
 import de.lolo.rssreader.ui.navigation.Screen
-import de.lolo.rssreader.ui.screens.ArticleListQueryKey
-import de.lolo.rssreader.ui.screens.ARTICLE_LIST_PAGE_SIZE
 import de.lolo.rssreader.ui.screens.ArticleListScreen
-import de.lolo.rssreader.ui.screens.ArticleListScreenArticleCache
 import de.lolo.rssreader.ui.screens.ArticleReaderScreen
 import de.lolo.rssreader.ui.screens.FeedConfigScreen
 import de.lolo.rssreader.ui.screens.HomeScreen
@@ -58,7 +54,6 @@ import de.lolo.rssreader.ui.screens.SearchScreen
 import de.lolo.rssreader.ui.screens.SettingsRouteScreen
 import de.lolo.rssreader.ui.screens.findHostActivity
 import de.lolo.rssreader.ui.theme.RssReaderTheme
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -243,39 +238,6 @@ fun RssReaderApp(
                         settingsLoaded = settings != null,
                         isForegroundRefreshing = foregroundRefreshInProgress,
                         onOpenFeed = { feedId ->
-                            // RSS-FIX-005: Erste Seite beim Klick vorladen. Der gespeicherte
-                            // Ungelesen-Filter des Feeds wird zuvor gelesen (DataStore), damit
-                            // der Vorabstand exakt zum spaeteren Abfragekontext passt.
-                            val newestFirst =
-                                loadedSettings.entrySortOrder == EntrySortOrder.NEWEST_FIRST
-                            scope.launch {
-                                try {
-                                    val unreadOnly =
-                                        settingsRepository.unreadOnlyFilterForFeed(feedId).first()
-                                    val prefetched = repository.loadArticleListItems(
-                                        feedId = feedId,
-                                        unreadOnly = unreadOnly,
-                                        newestFirst = newestFirst,
-                                        limit = ARTICLE_LIST_PAGE_SIZE
-                                    )
-                                    ArticleListScreenArticleCache.putIfAbsent(
-                                        ArticleListQueryKey(
-                                            feedId = feedId,
-                                            unreadOnly = unreadOnly,
-                                            newestFirst = newestFirst
-                                        ),
-                                        prefetched
-                                    )
-                                } catch (cancellation: CancellationException) {
-                                    throw cancellation
-                                } catch (error: Exception) {
-                                    DebugLogger.w(
-                                        "RssReaderApp",
-                                        "Vorabladen der Artikelliste fehlgeschlagen: feedId=$feedId",
-                                        error
-                                    )
-                                }
-                            }
                             navController.navigate(Screen.ArticleList.create(feedId))
                         },
                         onAddFeed = {

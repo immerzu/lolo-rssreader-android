@@ -86,7 +86,7 @@ import kotlinx.coroutines.withTimeout
 
 private const val SINGLE_FEED_REFRESH_TIMEOUT_MS = 120_000L // 2 Minuten
 // Seitengroesse der Artikelliste (Audit RSS-A16); weitere Seiten werden am Listenende geladen.
-internal const val ARTICLE_LIST_PAGE_SIZE = 100
+private const val ARTICLE_LIST_PAGE_SIZE = 100
 
 // Nur der zuletzt geladene Feed bleibt im Speicher: Die frueher unbegrenzte Map hielt
 // die vollstaendigen Artikelzeilen (inklusive HTML) jedes besuchten Feeds
@@ -120,19 +120,6 @@ internal object ArticleListScreenArticleCache {
         _snapshot.value = ArticleListSnapshot(key, articles.take(ARTICLE_LIST_CACHE_MAX))
     }
 
-    /**
-     * Ergebnis des Vorabladens: schreibt nur, wenn fuer diesen Kontext noch kein Stand
-     * vorliegt. Ein spaet eintreffendes Vorabladen kann damit keinen neueren
-     * Flow-Stand ueberschreiben; fuer einen anderen Feed/Kontext ist es der gewuenschte
-     * Wechsel.
-     */
-    fun putIfAbsent(key: ArticleListQueryKey, articles: List<ArticleListItem>) {
-        if (_snapshot.value?.key == key) {
-            return
-        }
-        _snapshot.value = ArticleListSnapshot(key, articles.take(ARTICLE_LIST_CACHE_MAX))
-    }
-
     fun clear() {
         _snapshot.value = null
     }
@@ -152,11 +139,12 @@ internal fun shouldShowArticleListLoading(
  * (leere Emission) und die Zaehlung 0 bestaetigt - nicht schon beim initialen Zaehlerwert.
  */
 internal fun shouldShowFavoritesEmpty(
+    isFavorites: Boolean,
     observedArticles: List<ArticleListItem>?,
     visibleArticles: List<ArticleListItem>,
     totalArticleCount: Int?
 ): Boolean =
-    observedArticles != null && visibleArticles.isEmpty() && totalArticleCount == 0
+    isFavorites && observedArticles != null && visibleArticles.isEmpty() && totalArticleCount == 0
 
 /**
  * RSS-FIX-005: "Keine ungelesenen Artikel" erst nach geladener Liste und bestaetigtem
@@ -216,13 +204,18 @@ fun ArticleListScreen(
     }
     // RSS-FIX-005: Das beobachtete Ergebnis traegt seinen Abfragekontext mit. Ein spaet
     // eintreffendes Ergebnis eines alten Flows (Feed-/Filter-/Sortierwechsel) wird verworfen.
+    // RSS-FIX-006: distinctUntilChanged verhindert Recompositionen bei identischen Listen;
+    // der Schluessel ist ein stabiler data class, damit der Flow nur bei echtem
+    // Kontext- oder Limitwechsel neu entsteht.
     val observedSnapshot by remember(repository, articleListQueryKey, pageLimit) {
         repository.observeArticleListItems(
             feedId = feedId,
             unreadOnly = showUnreadOnly,
             newestFirst = newestFirst,
             limit = pageLimit
-        ).map { ArticleListSnapshot(articleListQueryKey, it) }
+        )
+            .distinctUntilChanged()
+            .map { ArticleListSnapshot(articleListQueryKey, it) }
     }.collectAsState(initial = null)
     val observedArticles = observedSnapshot
         ?.takeIf { it.key == articleListQueryKey }
@@ -526,8 +519,8 @@ fun ArticleListScreen(
                 .padding(padding)
         ) {
             if (shouldShowArticleListLoading(observedArticles, visibleArticles)) {
-                // RSS-FIX-004: Beim Betreten zuerst einen Ladezustand zeigen, statt eine
-                // leere Liste mit "0 ungelesen" vorzutaeuschen.
+                // RSS-FIX-004/006: Beim Betreten einen Ladezustand zeigen, statt eine leere
+                // Liste mit "0 ungelesen" vorzutaeuschen.
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -536,7 +529,7 @@ fun ArticleListScreen(
                 ) {
                     CircularProgressIndicator()
                 }
-            } else if (shouldShowFavoritesEmpty(observedArticles, visibleArticles, totalArticleCount)) {
+            } else if (shouldShowFavoritesEmpty(isFavorites, observedArticles, visibleArticles, totalArticleCount)) {
                 // Leerzustand des virtuellen Favoriten-Feeds: Die Ansicht bleibt offen,
                 // der Startseiten-Eintrag verschwindet erst beim Zurueckgehen.
                 Box(
@@ -571,17 +564,21 @@ fun ArticleListScreen(
                     .fillMaxSize()
                     .pullRefresh(pullRefreshState)
             ) {
-                item(key = "article-list-unread-header") {
-                    Text(
-                        text = pluralStringResource(
-                            R.plurals.article_list_unread_count,
-                            unreadCount ?: 0,
-                            unreadCount ?: 0
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                    )
+                // RSS-FIX-006: Den Zaehler erst zeigen, wenn die Datenbank geantwortet hat.
+                // Ein unbekannter Wert darf nicht als bestaetigte 0 erscheinen.
+                unreadCount?.let { loadedUnreadCount ->
+                    item(key = "article-list-unread-header") {
+                        Text(
+                            text = pluralStringResource(
+                                R.plurals.article_list_unread_count,
+                                loadedUnreadCount,
+                                loadedUnreadCount
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
                 }
                 itemsIndexed(
                     items = visibleArticles,

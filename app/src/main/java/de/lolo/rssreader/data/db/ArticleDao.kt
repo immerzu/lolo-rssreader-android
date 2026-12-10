@@ -110,47 +110,6 @@ interface ArticleDao {
         limit: Int
     ): Flow<List<ArticleListItem>>
 
-    // RSS-FIX-004: Einmalige Abfrage derselben Seite, damit die Liste schon vor dem
-    // Screen-Aufbau geladen werden kann (Vorladen beim Feed-Klick).
-    @Query(
-        """
-        SELECT id, feedId, title, link, publishedAt, plainText, isRead, isFavorite
-        FROM articles
-        WHERE feedId = :feedId AND (:unreadOnly = 0 OR isRead = 0)
-        ORDER BY
-            CASE WHEN :newestFirst THEN COALESCE(publishedAt, 0) END DESC,
-            CASE WHEN :newestFirst THEN id END DESC,
-            CASE WHEN NOT :newestFirst THEN COALESCE(publishedAt, 0) END ASC,
-            CASE WHEN NOT :newestFirst THEN id END ASC
-        LIMIT :limit
-        """
-    )
-    suspend fun loadArticleListItems(
-        feedId: Long,
-        unreadOnly: Boolean,
-        newestFirst: Boolean,
-        limit: Int
-    ): List<ArticleListItem>
-
-    @Query(
-        """
-        SELECT id, feedId, title, link, publishedAt, plainText, isRead, isFavorite
-        FROM articles
-        WHERE isFavorite = 1 AND (:unreadOnly = 0 OR isRead = 0)
-        ORDER BY
-            CASE WHEN :newestFirst THEN COALESCE(publishedAt, 0) END DESC,
-            CASE WHEN :newestFirst THEN id END DESC,
-            CASE WHEN NOT :newestFirst THEN COALESCE(publishedAt, 0) END ASC,
-            CASE WHEN NOT :newestFirst THEN id END ASC
-        LIMIT :limit
-        """
-    )
-    suspend fun loadFavoriteListItems(
-        unreadOnly: Boolean,
-        newestFirst: Boolean,
-        limit: Int
-    ): List<ArticleListItem>
-
     @Query(
         """
         SELECT id, feedId, title, link, publishedAt, plainText, isRead, isFavorite

@@ -8,11 +8,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * RSS-FIX-004/005: Zwischenspeicher der Artikelliste.
+ * RSS-FIX-004/005/006: Zwischenspeicher und Leerzustaende der Artikelliste.
  *
  * Der Schluessel beschreibt den Abfragekontext (Feed, Filter, Sortierung) ohne Paging-Limit.
- * Ein spaet eintreffendes Vorabladen darf keinen neueren Flow-Stand ueberschreiben, und der
- * Speicher bleibt auf eine Seite begrenzt.
+ * Der Speicher bleibt auf eine Seite begrenzt; Leerzustaende erscheinen erst nach einer
+ * bestaetigten Datenbankabfrage.
  */
 class ArticleListCacheTest {
 
@@ -38,35 +38,11 @@ class ArticleListCacheTest {
     }
 
     @Test
-    fun vorabGeladeneListeWirdFuerDenGleichenKontextGeliefert() {
+    fun gespeicherterStandWirdFuerDenGleichenKontextGeliefert() {
         val articles = listOf(item(1), item(2))
-        ArticleListScreenArticleCache.putIfAbsent(key(), articles)
+        ArticleListScreenArticleCache.put(key(), articles)
 
         assertEquals(articles, ArticleListScreenArticleCache.get(key()))
-    }
-
-    @Test
-    fun spaetesVorabladenUeberschreibtNeuerenFlowStandNicht() {
-        val flowStand = listOf(item(10), item(11))
-        ArticleListScreenArticleCache.put(key(), flowStand)
-
-        // Vorabladen endet nach dem Flow und traegt aeltere Daten.
-        ArticleListScreenArticleCache.putIfAbsent(key(), listOf(item(1)))
-
-        assertEquals(
-            "Ein spaetes Vorabladen darf den neueren Stand nicht ersetzen",
-            flowStand,
-            ArticleListScreenArticleCache.get(key())
-        )
-    }
-
-    @Test
-    fun vorabladenFuerAnderenFeedErsetztDenStand() {
-        ArticleListScreenArticleCache.putIfAbsent(key(feed = 7L), listOf(item(1)))
-        ArticleListScreenArticleCache.putIfAbsent(key(feed = 8L), listOf(item(2)))
-
-        assertEquals(listOf(2L), ArticleListScreenArticleCache.get(key(feed = 8L)).map { it.id })
-        assertTrue(ArticleListScreenArticleCache.get(key(feed = 7L)).isEmpty())
     }
 
     @Test
@@ -125,7 +101,7 @@ class ArticleListCacheTest {
             shouldShowArticleListLoading(observedArticles = null, visibleArticles = emptyList())
         )
         assertFalse(
-            "Ein vorab geladener Stand ist kein Ladezustand",
+            "Ein zwischengespeicherter Stand ist kein Ladezustand",
             shouldShowArticleListLoading(observedArticles = null, visibleArticles = loaded)
         )
         assertFalse(
@@ -139,21 +115,50 @@ class ArticleListCacheTest {
     }
 
     @Test
-    fun favoritenGeltenErstNachGeladenerListeAlsLeer() {
+    fun favoritenLeerzustandNurImFavoritenFeed() {
+        assertFalse(
+            "Ein leerer normaler Feed darf nicht 'Keine Favoriten' zeigen",
+            shouldShowFavoritesEmpty(
+                isFavorites = false,
+                observedArticles = emptyList(),
+                visibleArticles = emptyList(),
+                totalArticleCount = 0
+            )
+        )
         assertFalse(
             "Der initiale Zaehlerwert 0 darf keinen Leerzustand ausloesen",
-            shouldShowFavoritesEmpty(observedArticles = null, visibleArticles = emptyList(), totalArticleCount = 0)
+            shouldShowFavoritesEmpty(
+                isFavorites = true,
+                observedArticles = null,
+                visibleArticles = emptyList(),
+                totalArticleCount = 0
+            )
         )
         assertFalse(
             "Ohne bestaetigte Zaehlung kein Leerzustand",
-            shouldShowFavoritesEmpty(observedArticles = emptyList(), visibleArticles = emptyList(), totalArticleCount = null)
+            shouldShowFavoritesEmpty(
+                isFavorites = true,
+                observedArticles = emptyList(),
+                visibleArticles = emptyList(),
+                totalArticleCount = null
+            )
         )
         assertTrue(
             "Leere Favoritenliste mit bestaetigter 0 ist der echte Leerzustand",
-            shouldShowFavoritesEmpty(observedArticles = emptyList(), visibleArticles = emptyList(), totalArticleCount = 0)
+            shouldShowFavoritesEmpty(
+                isFavorites = true,
+                observedArticles = emptyList(),
+                visibleArticles = emptyList(),
+                totalArticleCount = 0
+            )
         )
         assertFalse(
-            shouldShowFavoritesEmpty(observedArticles = listOf(item(1)), visibleArticles = listOf(item(1)), totalArticleCount = 0)
+            shouldShowFavoritesEmpty(
+                isFavorites = true,
+                observedArticles = listOf(item(1)),
+                visibleArticles = listOf(item(1)),
+                totalArticleCount = 0
+            )
         )
     }
 
