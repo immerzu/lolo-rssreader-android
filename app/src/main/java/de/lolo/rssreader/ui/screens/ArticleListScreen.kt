@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import de.lolo.rssreader.BuildConfig
 import de.lolo.rssreader.R
 import de.lolo.rssreader.data.db.ArticleListItem
 import de.lolo.rssreader.data.errors.toUserMessage
@@ -107,6 +108,9 @@ internal data class ArticleListSnapshot(
 )
 
 internal const val ARTICLE_LIST_CACHE_MAX = ARTICLE_LIST_PAGE_SIZE
+
+// RSS-FIX-007: Wartezeit bis zur Diagnose-Warnung, wenn keine Artikeldaten eintreffen.
+internal const val ARTICLE_LIST_DIAGNOSTIC_WAIT_MS = 3_000L
 
 internal object ArticleListScreenArticleCache {
     private val _snapshot = MutableStateFlow<ArticleListSnapshot?>(null)
@@ -232,6 +236,30 @@ fun ArticleListScreen(
         }
     }
     val visibleArticles = observedArticles ?: cachedArticles
+    // RSS-FIX-007: Diagnose fuer das sporadische Ausbleiben der Artikelliste.
+    // Nur im Debug-Build aktiv; im Release entstehen keine zusaetzlichen Jobs.
+    if (BuildConfig.DEBUG) {
+        val screenStartMs = remember(feedId) { SystemClock.elapsedRealtime() }
+        val latestObserved by rememberUpdatedState(observedArticles)
+        val latestCachedSize by rememberUpdatedState(cachedArticles.size)
+        LaunchedEffect(observedArticles) {
+            DebugLogger.i(
+                logTag,
+                "Liste-Emission: feedId=$feedId, n=${observedArticles?.size ?: -1}," +
+                    " nachMs=${SystemClock.elapsedRealtime() - screenStartMs}"
+            )
+        }
+        LaunchedEffect(feedId) {
+            delay(ARTICLE_LIST_DIAGNOSTIC_WAIT_MS)
+            if (latestObserved == null) {
+                DebugLogger.w(
+                    logTag,
+                    "Keine Artikeldaten nach ${ARTICLE_LIST_DIAGNOSTIC_WAIT_MS} ms:" +
+                        " feedId=$feedId, cache=$latestCachedSize"
+                )
+            }
+        }
+    }
     // Zaehler kommen aus eigenen COUNT-Abfragen; sie sind unabhaengig von der Seitengroesse.
     // RSS-FIX-005: initial `null` (noch nicht geladen) statt 0 - sonst entstuende ein
     // falscher Leerzustand, bevor die Datenbank geantwortet hat.

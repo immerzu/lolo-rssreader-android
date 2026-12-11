@@ -5,6 +5,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.retryWhen
 
@@ -50,7 +51,7 @@ internal fun <T> Flow<T>.guardDatabaseRead(
         }
         DebugLogger.w(
             READ_SAFETY_TAG,
-            "Lesefehler ($source, Versuch ${attempt + 1}): ${cause.javaClass.simpleName}",
+            "Lesefehler ($source, Versuch ${attempt + 1}/${retries + 1}): ${cause.javaClass.simpleName}",
             cause
         )
         onFailure(DataReadFailure(source = source, cause = cause))
@@ -66,5 +67,14 @@ internal fun <T> Flow<T>.guardDatabaseRead(
         // geordnet, statt die Exception an den Collector weiterzureichen.
         if (throwable is CancellationException) {
             throw throwable
+        }
+        DebugLogger.w(
+            READ_SAFETY_TAG,
+            "Lesefluss beendet ohne Daten ($source): ${throwable.javaClass.simpleName}"
+        )
+    }
+    .onCompletion { error ->
+        if (error == null) {
+            DebugLogger.d(READ_SAFETY_TAG, "Lesefluss abgeschlossen ($source)")
         }
     }

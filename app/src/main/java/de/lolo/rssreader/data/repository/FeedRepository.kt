@@ -792,10 +792,15 @@ class FeedRepository(
                 return null
             }
         }
+        val fetchStartedAt = System.currentTimeMillis()
         val fetchResult = fetchAndParseFeed(
             url = feed.url,
             etag = feed.etag.takeIf { hasLocalArticles },
             lastModified = feed.lastModified.takeIf { hasLocalArticles }
+        )
+        DebugLogger.i(
+            TAG,
+            "refreshFeedInternal: Netzwerk fertig: feedId=${feed.id} dauerMs=${System.currentTimeMillis() - fetchStartedAt}"
         )
         if (fetchResult is de.lolo.rssreader.data.network.FeedFetchResult.NotModified) {
             // Ohne lokalen Bestand beweist ein 304 nichts: der Feed bleibt leer und
@@ -835,6 +840,7 @@ class FeedRepository(
             success.payload
         }
         val parsed = parser.parse(payload, payload.finalUrl ?: feed.url)
+        val transactionStartedAt = System.currentTimeMillis()
         return database.withTransaction {
             // Die Antwort gehoert zur Quelle, die beim Start des Abrufs galt. Wurde
             // inzwischen eine andere URL eingetragen, wird die verspaetete Antwort
@@ -866,6 +872,12 @@ class FeedRepository(
                 parsed = parsed,
                 searchIndexMayContainStaleRows = false,
                 heavy = feed.heavy || becameHeavy
+            )
+        }.also { inserted ->
+            DebugLogger.i(
+                TAG,
+                "refreshFeedInternal: Transaktion fertig: feedId=${feed.id}" +
+                    " dauerMs=${System.currentTimeMillis() - transactionStartedAt} inserted=$inserted"
             )
         }
     }
