@@ -235,31 +235,6 @@ fun ArticleListScreen(
             ArticleListScreenArticleCache.put(articleListQueryKey, loadedArticles)
         }
     }
-    val visibleArticles = observedArticles ?: cachedArticles
-    // RSS-FIX-007: Diagnose fuer das sporadische Ausbleiben der Artikelliste.
-    // Nur im Debug-Build aktiv; im Release entstehen keine zusaetzlichen Jobs.
-    if (BuildConfig.DEBUG) {
-        val screenStartMs = remember(feedId) { SystemClock.elapsedRealtime() }
-        val latestObserved by rememberUpdatedState(observedArticles)
-        val latestCachedSize by rememberUpdatedState(cachedArticles.size)
-        LaunchedEffect(observedArticles) {
-            DebugLogger.i(
-                logTag,
-                "Liste-Emission: feedId=$feedId, n=${observedArticles?.size ?: -1}," +
-                    " nachMs=${SystemClock.elapsedRealtime() - screenStartMs}"
-            )
-        }
-        LaunchedEffect(feedId) {
-            delay(ARTICLE_LIST_DIAGNOSTIC_WAIT_MS)
-            if (latestObserved == null) {
-                DebugLogger.w(
-                    logTag,
-                    "Keine Artikeldaten nach ${ARTICLE_LIST_DIAGNOSTIC_WAIT_MS} ms:" +
-                        " feedId=$feedId, cache=$latestCachedSize"
-                )
-            }
-        }
-    }
     // Zaehler kommen aus eigenen COUNT-Abfragen; sie sind unabhaengig von der Seitengroesse.
     // RSS-FIX-005: initial `null` (noch nicht geladen) statt 0 - sonst entstuende ein
     // falscher Leerzustand, bevor die Datenbank geantwortet hat.
@@ -269,6 +244,39 @@ fun ArticleListScreen(
     val totalArticleCount by remember(repository, feedId) {
         repository.observeArticleCount(feedId)
     }.collectAsState(initial = null)
+    val visibleArticles = observedArticles ?: cachedArticles
+    // RSS-FIX-007 / RSS-DIAG-001: Diagnose fuer das sporadische Ausbleiben der Artikelliste.
+    // Nur im Debug-Build aktiv; im Release entstehen keine zusaetzlichen Jobs.
+    if (BuildConfig.DEBUG) {
+        val screenStartMs = remember(feedId) { SystemClock.elapsedRealtime() }
+        val latestObserved by rememberUpdatedState(observedArticles)
+        val latestCachedSize by rememberUpdatedState(cachedArticles.size)
+        val latestTotalCount by rememberUpdatedState(totalArticleCount)
+        val latestUnreadCount by rememberUpdatedState(unreadCount)
+        val latestFilter by rememberUpdatedState(showUnreadOnly)
+        val latestUiSize by rememberUpdatedState(visibleArticles.size)
+        LaunchedEffect(observedArticles, visibleArticles.size) {
+            DebugLogger.i(
+                logTag,
+                "Liste-Emission: feedId=$feedId, n=${observedArticles?.size ?: -1}," +
+                    " filter=${if (showUnreadOnly) "nurUngelesen" else "alle"}," +
+                    " ui=${visibleArticles.size}, nachMs=${SystemClock.elapsedRealtime() - screenStartMs}"
+            )
+        }
+        LaunchedEffect(feedId) {
+            delay(ARTICLE_LIST_DIAGNOSTIC_WAIT_MS)
+            if (latestObserved == null) {
+                DebugLogger.w(
+                    logTag,
+                    "Keine Artikeldaten nach ${ARTICLE_LIST_DIAGNOSTIC_WAIT_MS} ms:" +
+                        " feedId=$feedId," +
+                        " filter=${if (latestFilter) "nurUngelesen" else "alle"}," +
+                        " emission=keine, cache=$latestCachedSize, ui=$latestUiSize," +
+                        " gesamt=${latestTotalCount ?: -1}, ungelesen=${latestUnreadCount ?: -1}"
+                )
+            }
+        }
+    }
     val scope = rememberCoroutineScope()
     var isRefreshing by remember { mutableStateOf(false) }
     var showRefreshIndicator by remember { mutableStateOf(false) }

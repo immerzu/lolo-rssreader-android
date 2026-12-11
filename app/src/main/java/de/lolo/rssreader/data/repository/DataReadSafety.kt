@@ -26,6 +26,31 @@ data class DataReadFailure(
 )
 
 /**
+ * Ergebnis eines abgeschlossenen Leseflusses. Wird nur fuer die Diagnose verwendet
+ * (RSS-DIAG-001): Ein abgebrochener Fluss darf nicht als "abgeschlossen" erscheinen.
+ */
+internal enum class DataReadCompletion {
+    /** Der Collector wurde abgebrochen (Screen verlassen, Prozessende). */
+    CANCELLED,
+
+    /** Der Fluss endete nach erschoepften Wiederholungen wegen eines Lesefehlers. */
+    FAILED_AFTER_RETRIES,
+
+    /** Der Fluss endete ohne Fehler (regulaerer Abschluss). */
+    COMPLETED
+}
+
+internal fun classifyDataReadCompletion(
+    completionError: Throwable?,
+    lastFailure: Throwable?
+): DataReadCompletion = when {
+    completionError is CancellationException -> DataReadCompletion.CANCELLED
+    completionError != null -> DataReadCompletion.FAILED_AFTER_RETRIES
+    lastFailure != null -> DataReadCompletion.FAILED_AFTER_RETRIES
+    else -> DataReadCompletion.COMPLETED
+}
+
+/**
  * Sichert einen Room-Lesefluss ab:
  * - Coroutine-Abbruch wird unveraendert weitergereicht (kein Verschlucken),
  * - jeder andere Lesefehler wird protokolliert und ueber [onFailure] gemeldet,
@@ -36,6 +61,10 @@ data class DataReadFailure(
  * Ladezustand beziehungsweise den letzten Stand und zeigt die Meldung aus [onFailure] -
  * statt einen irrefuehrenden Leerzustand ("keine Feeds", "keine Treffer") vorzutaeuschen.
  * Ein erneutes Oeffnen des Screens abonniert den Fluss neu und versucht es wieder.
+ *
+ * RSS-DIAG-001: Der Abschluss wird eindeutig klassifiziert (Abbruch durch Coroutine,
+ * Ende nach Fehlversuchen, regulaerer Abschluss) und mit der Zahl der Datenemissionen
+ * protokolliert. Dafuer entstehen keine zusaetzlichen Datenbankabfragen.
  */
 internal fun <T> Flow<T>.guardDatabaseRead(
     source: String,
@@ -43,38 +72,62 @@ internal fun <T> Flow<T>.guardDatabaseRead(
     onData: () -> Unit = {},
     retries: Int = DATABASE_READ_RETRY_ATTEMPTS,
     retryDelayMs: Long = DATABASE_READ_RETRY_DELAY_MS
-): Flow<T> = this
-    .onEach { onData() }
-    .retryWhen { cause, attempt ->
-        if (cause is CancellationException) {
-            throw cause
+): Flow<T> {
+    var failedAttempts = 0L
+    var lastFailure: Throwable? = null
+    var emissions = 0
+    return this
+        .onEach {
+            emissions += 1
+            onData()
         }
-        DebugLogger.w(
-            READ_SAFETY_TAG,
-            "Lesefehler ($source, Versuch ${attempt + 1}/${retries + 1}): ${cause.javaClass.simpleName}",
-            cause
-        )
-        onFailure(DataReadFailure(source = source, cause = cause))
-        if (attempt < retries) {
-            delay(retryDelayMs)
-            true
-        } else {
-            false
+        .retryWhen { cause, attempt ->
+            if (cause is CancellationException) {
+                throw cause
+            }
+            failedAttempts = attempt + 1
+            lastFailure = cause
+            DebugLogger.w(
+                READ_SAFETY_TAG,
+                "Lesefehler ($source, Versuch ${attempt + 1}/${retries + 1}): ${cause.javaClass.simpleName}",
+                cause
+            )
+            onFailure(DataReadFailure(source = source, cause = cause))
+            if (attempt < retries) {
+                delay(retryDelayMs)
+                true
+            } else {
+                false
+            }
         }
-    }
-    .catch { throwable ->
-        // Der finale Fehler wurde im retryWhen bereits gemeldet; hier endet der Fluss
-        // geordnet, statt die Exception an den Collector weiterzureichen.
-        if (throwable is CancellationException) {
-            throw throwable
+        .catch { throwable ->
+            // Der finale Fehler wurde im retryWhen bereits gemeldet; hier endet der Fluss
+            // geordnet, statt die Exception an den Collector weiterzureichen.
+            if (throwable is CancellationException) {
+                throw throwable
+            }
         }
-        DebugLogger.w(
-            READ_SAFETY_TAG,
-            "Lesefluss beendet ohne Daten ($source): ${throwable.javaClass.simpleName}"
-        )
-    }
-    .onCompletion { error ->
-        if (error == null) {
-            DebugLogger.d(READ_SAFETY_TAG, "Lesefluss abgeschlossen ($source)")
+        .onCompletion { error ->
+            val failureName = (error ?: lastFailure)?.javaClass?.simpleName.orEmpty()
+            when (classifyDataReadCompletion(error, lastFailure)) {
+                DataReadCompletion.CANCELLED ->
+                    DebugLogger.i(
+                        READ_SAFETY_TAG,
+                        "Lesefluss abgebrochen (Collector beendet) ($source), emissionen=$emissions"
+                    )
+
+                DataReadCompletion.FAILED_AFTER_RETRIES ->
+                    DebugLogger.w(
+                        READ_SAFETY_TAG,
+                        "Lesefluss beendet nach $failedAttempts Fehlversuchen ($source)," +
+                            " emissionen=$emissions, fehler=$failureName"
+                    )
+
+                DataReadCompletion.COMPLETED ->
+                    DebugLogger.i(
+                        READ_SAFETY_TAG,
+                        "Lesefluss regulaer abgeschlossen ($source), emissionen=$emissions"
+                    )
+            }
         }
-    }
+}
