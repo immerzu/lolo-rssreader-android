@@ -2,6 +2,13 @@
 
 Stand: 2026-05-10 — **historisches Konzept; alle Zahlen und Pfade unten sind der damalige Stand.**
 
+> **Ist-Stand am 27.12.2026 (belegt):**
+> - `main` = `origin/main` = `gitlab/main` = `9805c09` („Docs: Projektpflege 23.12.2026 …"),
+>   Arbeitsbaum sauber; zusaetzlich Branch `review/rss-fix-004` (gleicher Stand, beide Remotes).
+> - `version.properties` = **1.87.51 / 180**; F-Droid-Index **180** (1.87.51 ausgeliefert); Tags: **52**,
+>   letzter `v1.87.51`. GitHub Actions deaktiviert (`enabled:false`).
+> - Die Angaben im naechsten Block (30.10.2026) sind der damalige Stand.
+
 > **Ist-Stand am 30.10.2026 (belegt):**
 > - Repo `rss_reader_full_project`: `origin` (GitHub) und `gitlab` fuehren **nur** den Branch `main`;
 >   `HEAD` = `origin/main` = `gitlab/main` = `865952c575eb32885ec2c9d67a124d47c80b9142` („Release v1.87.40 (169)"),
